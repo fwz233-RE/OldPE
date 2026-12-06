@@ -1,0 +1,635 @@
+diff --git a/src/gl/buffers.c b/src/gl/buffers.c
+index 4ea062c..9deb3eb 100644
+--- a/src/gl/buffers.c
++++ b/src/gl/buffers.c
+@@ -212,7 +212,7 @@ void APIENTRY_GL4ES gl4es_glBufferData(GLenum target, GLsizeiptr size, const GLv
+     buff->usage = usage;
+     DBG(printf("\t buff->data = %p (size=%zd)\n", buff->data, size);)
+     buff->access = GL_READ_WRITE;
+-    if (data)
++    if (data && !(go_real && usage == GL_STREAM_DRAW))
+         memcpy(buff->data, data, size);
+     // update binded VA
+     for (int i=0; i<hardext.maxvattrib; ++i) {
+@@ -262,7 +262,7 @@ void APIENTRY_GL4ES gl4es_glNamedBufferData(GLuint buffer, GLsizeiptr size, cons
+     buff->usage = usage;
+     buff->data = malloc(size);
+     buff->access = GL_READ_WRITE;
+-    if (data)
++    if (data && !(go_real && usage == GL_STREAM_DRAW))
+         memcpy(buff->data, data, size);
+     // update binded VA
+     for (int i=0; i<hardext.maxvattrib; ++i) {
+@@ -303,7 +303,8 @@ void APIENTRY_GL4ES gl4es_glBufferSubData(GLenum target, GLintptr offset, GLsize
+         gles_glBufferSubData(target, offset, size, data);
+     }
+         
+-    memcpy((char*)buff->data + offset, data, size);
++    if(!(buff->real_buffer && buff->usage == GL_STREAM_DRAW))
++        memcpy((char*)buff->data + offset, data, size);
+     noerrorShim();
+ }
+ void APIENTRY_GL4ES gl4es_glNamedBufferSubData(GLuint buffer, GLintptr offset, GLsizeiptr size, const GLvoid * data) {
+@@ -325,7 +326,8 @@ void APIENTRY_GL4ES gl4es_glNamedBufferSubData(GLuint buffer, GLintptr offset, G
+         bindBuffer(buff->type, buff->real_buffer);
+         gles_glBufferSubData(buff->type, offset, size, data);
+     }
+-    memcpy((char*)buff->data + offset, data, size);
++    if(!(buff->real_buffer && buff->usage == GL_STREAM_DRAW))
++        memcpy((char*)buff->data + offset, data, size);
+     noerrorShim();
+ }
+ 
+@@ -694,8 +696,11 @@ void APIENTRY_GL4ES gl4es_glCopyBufferSubData(GLenum readTarget, GLenum writeTar
+     noerrorShim();
+ }
+ 
++extern void gl4es_web_unbind_hw_vao(void);
++
+ void bindBuffer(GLenum target, GLuint buffer)
+ {
++    gl4es_web_unbind_hw_vao();
+     LOAD_GLES(glBindBuffer);
+     if(target==GL_ARRAY_BUFFER) {
+         if(glstate->bind_buffer.array == buffer)
+@@ -727,6 +732,7 @@ GLuint wantBufferIndex(GLuint buffer)
+ 
+ void realize_bufferIndex()
+ {
++    gl4es_web_unbind_hw_vao();
+     LOAD_GLES(glBindBuffer);
+     if(glstate->bind_buffer.index != glstate->bind_buffer.want_index) {
+         glstate->bind_buffer.index = glstate->bind_buffer.want_index;
+@@ -737,6 +743,7 @@ void realize_bufferIndex()
+ }
+ 
+ void deleteSingleBuffer(GLuint buffer) {
++   gl4es_web_unbind_hw_vao();
+    LOAD_GLES(glDeleteBuffers);
+    if(glstate->bind_buffer.index == buffer) glstate->bind_buffer.index = 0;
+    else if(glstate->bind_buffer.want_index == buffer) glstate->bind_buffer.want_index = 0;
+@@ -746,6 +753,7 @@ void deleteSingleBuffer(GLuint buffer) {
+ 
+ void unboundBuffers()
+ {
++    gl4es_web_unbind_hw_vao();
+     if(!glstate->bind_buffer.used)
+         return;
+     LOAD_GLES(glBindBuffer);
+diff --git a/src/gl/drawing.c b/src/gl/drawing.c
+index b3de0a9..2f7fd17 100644
+--- a/src/gl/drawing.c
++++ b/src/gl/drawing.c
+@@ -473,8 +473,8 @@ void APIENTRY_GL4ES gl4es_glDrawRangeElements(GLenum mode, GLuint start, GLuint
+     bool compiling = (glstate->list.active);
+     bool intercept = should_intercept_render(mode);
+ 
+-    //BATCH Mode
+-    if(!compiling) {
++    //BATCH Mode (skip when real GPU VBOs are bound)
++    if(!compiling && !glstate->vao->vertex && !glstate->vao->elements) {
+         if((!intercept && !glstate->list.pending && (count>=MIN_BATCH && count<=MAX_BATCH)) 
+             || (intercept && globals4es.maxbatch)) {
+             compiling = true;
+@@ -484,6 +484,18 @@ void APIENTRY_GL4ES gl4es_glDrawRangeElements(GLenum mode, GLuint start, GLuint
+     }
+ 
+ 	noerrorShim();
++    // Fast-path: pass GL_UNSIGNED_BYTE directly to GLES2/WebGL so GPU index VBOs stay bound
++    if(!compiling && !intercept && type==GL_UNSIGNED_BYTE && hardext.esversion>1
++        && mode!=GL_QUADS && mode!=GL_QUAD_STRIP && mode!=GL_POLYGON
++        && glstate->render_mode!=GL_SELECT && glstate->polygon_mode!=GL_POINT
++        && !glstate->raster.bm_drawing) {
++        realize_textures(1);
++        const void* bptr = (glstate->vao->elements)
++            ? ((void*)((char*)glstate->vao->elements->data + (uintptr_t)indices))
++            : indices;
++        fpe_glDrawElements(mode, count, GL_UNSIGNED_BYTE, bptr);
++        return;
++    }
+     GLushort *sindices = NULL;
+     GLuint *iindices = NULL;
+     bool need_free = !(
+@@ -579,8 +591,8 @@ void APIENTRY_GL4ES gl4es_glDrawElements(GLenum mode, GLsizei count, GLenum type
+     bool compiling = (glstate->list.active);
+     bool intercept = should_intercept_render(mode);
+ 
+-    //BATCH Mode
+-    if(!compiling) {
++    //BATCH Mode (skip when real GPU VBOs are bound)
++    if(!compiling && !glstate->vao->vertex && !glstate->vao->elements) {
+         if((!intercept && !glstate->list.pending && (count>=MIN_BATCH && count<=MAX_BATCH)) 
+             || (intercept && globals4es.maxbatch)) {
+             compiling = true;
+@@ -590,6 +602,18 @@ void APIENTRY_GL4ES gl4es_glDrawElements(GLenum mode, GLsizei count, GLenum type
+     }
+ 
+ 	noerrorShim();
++    // Fast-path: pass GL_UNSIGNED_BYTE directly to GLES2/WebGL so GPU index VBOs stay bound
++    if(!compiling && !intercept && type==GL_UNSIGNED_BYTE && hardext.esversion>1
++        && mode!=GL_QUADS && mode!=GL_QUAD_STRIP && mode!=GL_POLYGON
++        && glstate->render_mode!=GL_SELECT && glstate->polygon_mode!=GL_POINT
++        && !glstate->raster.bm_drawing) {
++        realize_textures(1);
++        const void* bptr = (glstate->vao->elements)
++            ? ((void*)((char*)glstate->vao->elements->data + (uintptr_t)indices))
++            : indices;
++        fpe_glDrawElements(mode, count, GL_UNSIGNED_BYTE, bptr);
++        return;
++    }
+     GLushort *sindices = NULL;
+     GLuint *iindices = NULL;
+     GLuint old_index = 0;
+@@ -1437,8 +1461,8 @@ void APIENTRY_GL4ES gl4es_glDrawElementsInstanced(GLenum mode, GLsizei count, GL
+     bool compiling = (glstate->list.active);
+     bool intercept = should_intercept_render(mode);
+ 
+-    //BATCH Mode
+-    if(!compiling) {
++    //BATCH Mode (skip when real GPU VBOs are bound)
++    if(!compiling && !glstate->vao->vertex && !glstate->vao->elements) {
+         if((!intercept && !glstate->list.pending && (count>=MIN_BATCH && count<=MAX_BATCH)) 
+             || (intercept && globals4es.maxbatch)) {
+             compiling = true;
+diff --git a/src/gl/fpe.c b/src/gl/fpe.c
+index a3d0d27..b0f8f09 100644
+--- a/src/gl/fpe.c
++++ b/src/gl/fpe.c
+@@ -387,14 +387,22 @@ void APIENTRY_GL4ES fpe_oldprogram(fpe_state_t* state) {
+ 
+ // ********* Shader stuffs handling *********
+ void APIENTRY_GL4ES fpe_program(int ispoint) {
++    static fpe_state_t last_raw_state;
++    static fpe_fpe_t *last_fpe = NULL;
+     glstate->fpe_state->point = ispoint;
+     glstate->fpe_state->fogvertex = globals4es.vertexfog && glstate->fog_hint!=GL_NICEST;
++    if(glstate->fpe && glstate->fpe == last_fpe && glstate->fpe->glprogram &&
++       memcmp(&last_raw_state, glstate->fpe_state, sizeof(fpe_state_t)) == 0) {
++        return;
++    }
+     fpe_state_t state;
+     fpe_ReleventState(&state, glstate->fpe_state, 1);
+     if(glstate->fpe==NULL || memcmp(&glstate->fpe->state, &state, sizeof(fpe_state_t))) {
+         // get cached fpe (or new one)
+         glstate->fpe = fpe_GetCache(glstate->fpe_cache, &state, 1);
+-    }   
++    }
++    memcpy(&last_raw_state, glstate->fpe_state, sizeof(fpe_state_t));
++    last_fpe = glstate->fpe;
+     if(glstate->fpe->glprogram==NULL) {
+         glstate->fpe->prog = gl4es_glCreateProgram();
+         DBG(int from_psa = 1;)
+@@ -1096,15 +1104,10 @@ int fpe_gettexture(int TMU) {
+     return target;
+ }
+ 
+-void realize_glenv(int ispoint, int first, int count, GLenum type, const void* indices, scratch_t* scratch) {
+-    // the handling of GL_BGRA size of GL_DOUBLE using 1 scratch in not ideal, and a waste when dealing with Buffers
+-    // TODO: have the scratch buffer part of the VBO, and tag it dirty when buffer is changed (or always dirty for VBO 0)
+-    if(hardext.esversion==1) return;
+-    LOAD_GLES2(glEnableVertexAttribArray)
+-    LOAD_GLES2(glDisableVertexAttribArray);
+-    LOAD_GLES2(glVertexAttribPointer);
+-    LOAD_GLES2(glVertexAttribIPointer);
+-    LOAD_GLES2(glVertexAttrib4fv);
++void gl4es_web_unbind_hw_vao(void);
++void realize_textures(int drawing);
++
++static program_t* realize_fpe_program_and_uniforms(int ispoint) {
+     LOAD_GLES2(glUseProgram);
+     // update texture state for fpe only
+     if(glstate->fpe_bound_changed && !glstate->glsl->program) {
+@@ -1484,6 +1487,18 @@ void realize_glenv(int ispoint, int first, int count, GLenum type, const void* i
+         GO(Cube)
+         #undef GO
+     }
++    return glprogram;
++}
++
++void realize_glenv(int ispoint, int first, int count, GLenum type, const void* indices, scratch_t* scratch) {
++    if(hardext.esversion==1) return;
++    gl4es_web_unbind_hw_vao();
++    LOAD_GLES2(glEnableVertexAttribArray)
++    LOAD_GLES2(glDisableVertexAttribArray);
++    LOAD_GLES2(glVertexAttribPointer);
++    LOAD_GLES2(glVertexAttribIPointer);
++    LOAD_GLES2(glVertexAttrib4fv);
++    program_t *glprogram = realize_fpe_program_and_uniforms(ispoint);
+     // set VertexAttrib if needed
+     for(int i=0; i<hardext.maxvattrib; i++) 
+     if(glprogram->va_size[i])   // only check used VA...
+@@ -1620,6 +1635,7 @@ void realize_glenv(int ispoint, int first, int count, GLenum type, const void* i
+ 
+ void realize_blitenv(int alpha) {
+     DBG(printf("realize_blitenv(%d)\n", alpha);)
++    gl4es_web_unbind_hw_vao();
+     LOAD_GLES2(glUseProgram);
+     if(glstate->gleshard->program != ((alpha)?glstate->blit->program_alpha:glstate->blit->program)) {
+         glstate->gleshard->program = ((alpha)?glstate->blit->program_alpha:glstate->blit->program);
+@@ -2207,3 +2223,168 @@ int builtin_CheckVertexAttrib(program_t *glprogram, char* name, GLint id) {
+     }
+     return 0;
+ }
++
++// ---- WebGL2 Hardware VAO fast-path for static MeshBuffer draws ----
++extern glbuffer_t* getbuffer_id(GLuint buffer);
++
++typedef void (APIENTRY_GLES *pfn_glGenVertexArrays_t)(GLsizei, GLuint*);
++typedef void (APIENTRY_GLES *pfn_glBindVertexArray_t)(GLuint);
++typedef void (APIENTRY_GLES *pfn_glDeleteVertexArrays_t)(GLsizei, const GLuint*);
++
++static int s_hw_vao_probed = 0;
++static pfn_glGenVertexArrays_t p_glGenVertexArrays = NULL;
++static pfn_glBindVertexArray_t p_glBindVertexArray = NULL;
++static pfn_glDeleteVertexArrays_t p_glDeleteVertexArrays = NULL;
++static GLuint s_active_hw_vao = 0;
++
++static void probe_hw_vao(void) {
++    if(s_hw_vao_probed) return;
++    s_hw_vao_probed = 1;
++    if(gles_getProcAddress) {
++        p_glGenVertexArrays = (pfn_glGenVertexArrays_t)gles_getProcAddress("glGenVertexArrays");
++        p_glBindVertexArray = (pfn_glBindVertexArray_t)gles_getProcAddress("glBindVertexArray");
++        p_glDeleteVertexArrays = (pfn_glDeleteVertexArrays_t)gles_getProcAddress("glDeleteVertexArrays");
++    }
++}
++
++void gl4es_web_unbind_hw_vao(void) {
++    if(s_active_hw_vao && p_glBindVertexArray) {
++        p_glBindVertexArray(0);
++        s_active_hw_vao = 0;
++    }
++}
++
++void gl4es_web_delete_vao(GLuint vao) {
++    if(!vao) return;
++    probe_hw_vao();
++    if(!p_glDeleteVertexArrays) return;
++    if(s_active_hw_vao == vao) {
++        p_glBindVertexArray(0);
++        s_active_hw_vao = 0;
++    }
++    p_glDeleteVertexArrays(1, &vao);
++}
++
++int gl4es_web_draw_mesh_vao(
++    GLuint* ioVao,
++    uint8_t* ioVaoMask,
++    uint8_t* ioVaoDirty,
++    GLuint arrayBuf,
++    GLuint elemBuf,
++    GLenum drawMode,
++    GLsizei elemCount,
++    GLenum elemType,
++    GLsizei arrayCount,
++    uint8_t stride,
++    uint8_t posOff,
++    uint8_t texOff,
++    uint8_t colOff,
++    uint8_t normOff
++) {
++    if(hardext.esversion <= 1 || glstate->render_mode == GL_SELECT || glstate->list.active
++       || glstate->glsl->program || glstate->polygon_mode == GL_POINT
++       || glstate->raster.bm_drawing || drawMode == GL_QUADS || drawMode == GL_QUAD_STRIP || drawMode == GL_POLYGON) {
++        return 0;
++    }
++    probe_hw_vao();
++    if(!p_glGenVertexArrays || !p_glBindVertexArray) return 0;
++
++    glbuffer_t* vb = getbuffer_id(arrayBuf);
++    glbuffer_t* ib = elemBuf ? getbuffer_id(elemBuf) : NULL;
++    if(!vb || !vb->real_buffer) return 0;
++    if(elemCount && (!ib || !ib->real_buffer)) return 0;
++
++    realize_textures(1);
++    program_t* glprogram = realize_fpe_program_and_uniforms(drawMode == GL_POINTS);
++    if(!glprogram) return 0;
++
++    const int attPos = ATT_VERTEX;
++    const int attTex = ATT_MULTITEXCOORD0;
++    const int attCol = ATT_COLOR;
++    const int attNorm = ATT_NORMAL;
++
++    int usePos = glprogram->va_size[attPos] && glstate->vao->vertexattrib[attPos].enabled;
++    int useTex = glprogram->va_size[attTex] && glstate->vao->vertexattrib[attTex].enabled && texOff != 255;
++    int useCol = glprogram->va_size[attCol] && glstate->vao->vertexattrib[attCol].enabled && colOff != 255;
++    int useNorm = glprogram->va_size[attNorm] && glstate->vao->vertexattrib[attNorm].enabled && normOff != 255;
++
++    // Sync constant generic attributes if shader uses them without an enabled array
++    LOAD_GLES2(glVertexAttrib4fv);
++    if(glprogram->va_size[attCol] && !useCol) {
++        if(memcmp(glstate->gleshard->vavalue[attCol], glstate->vavalue[attCol], 4 * sizeof(GLfloat))) {
++            memcpy(glstate->gleshard->vavalue[attCol], glstate->vavalue[attCol], 4 * sizeof(GLfloat));
++            gles_glVertexAttrib4fv(attCol, glstate->gleshard->vavalue[attCol]);
++        }
++    }
++    if(glprogram->va_size[attTex] && !useTex) {
++        if(memcmp(glstate->gleshard->vavalue[attTex], glstate->vavalue[attTex], 4 * sizeof(GLfloat))) {
++            memcpy(glstate->gleshard->vavalue[attTex], glstate->vavalue[attTex], 4 * sizeof(GLfloat));
++            gles_glVertexAttrib4fv(attTex, glstate->gleshard->vavalue[attTex]);
++        }
++    }
++    if(glprogram->va_size[attNorm] && !useNorm) {
++        if(memcmp(glstate->gleshard->vavalue[attNorm], glstate->vavalue[attNorm], 4 * sizeof(GLfloat))) {
++            memcpy(glstate->gleshard->vavalue[attNorm], glstate->vavalue[attNorm], 4 * sizeof(GLfloat));
++            gles_glVertexAttrib4fv(attNorm, glstate->gleshard->vavalue[attNorm]);
++        }
++    }
++
++    uint8_t mask = (uint8_t)((usePos ? 1 : 0) | (useTex ? 2 : 0) | (useCol ? 4 : 0) | (useNorm ? 8 : 0));
++    if(!*ioVao || *ioVaoDirty || *ioVaoMask != mask) {
++        if(!*ioVao) {
++            p_glGenVertexArrays(1, ioVao);
++            if(!*ioVao) return 0;
++        }
++        p_glBindVertexArray(*ioVao);
++        s_active_hw_vao = *ioVao;
++
++        LOAD_GLES(glBindBuffer);
++        LOAD_GLES2(glEnableVertexAttribArray);
++        LOAD_GLES2(glDisableVertexAttribArray);
++        LOAD_GLES2(glVertexAttribPointer);
++
++        gles_glBindBuffer(GL_ARRAY_BUFFER, vb->real_buffer);
++        glstate->bind_buffer.array = vb->real_buffer;
++        gles_glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ib ? ib->real_buffer : 0);
++
++        if(usePos) {
++            gles_glEnableVertexAttribArray(attPos);
++            gles_glVertexAttribPointer(attPos, 3, GL_FLOAT, GL_FALSE, stride, (const void*)(uintptr_t)posOff);
++        } else {
++            gles_glDisableVertexAttribArray(attPos);
++        }
++        if(useTex) {
++            gles_glEnableVertexAttribArray(attTex);
++            gles_glVertexAttribPointer(attTex, 2, GL_FLOAT, GL_FALSE, stride, (const void*)(uintptr_t)texOff);
++        } else {
++            gles_glDisableVertexAttribArray(attTex);
++        }
++        if(useCol) {
++            gles_glEnableVertexAttribArray(attCol);
++            gles_glVertexAttribPointer(attCol, 4, GL_UNSIGNED_BYTE, GL_TRUE, stride, (const void*)(uintptr_t)colOff);
++        } else {
++            gles_glDisableVertexAttribArray(attCol);
++        }
++        if(useNorm) {
++            gles_glEnableVertexAttribArray(attNorm);
++            gles_glVertexAttribPointer(attNorm, 3, GL_BYTE, GL_TRUE, stride, (const void*)(uintptr_t)normOff);
++        } else {
++            gles_glDisableVertexAttribArray(attNorm);
++        }
++
++        *ioVaoMask = mask;
++        *ioVaoDirty = 0;
++    } else if(s_active_hw_vao != *ioVao) {
++        p_glBindVertexArray(*ioVao);
++        s_active_hw_vao = *ioVao;
++    }
++
++    if(elemCount) {
++        LOAD_GLES(glDrawElements);
++        gles_glDrawElements(drawMode, elemCount, elemType, 0);
++    } else {
++        LOAD_GLES(glDrawArrays);
++        gles_glDrawArrays(drawMode, 0, arrayCount);
++    }
++    return 1;
++}
+diff --git a/src/gl/fpe_shader.c b/src/gl/fpe_shader.c
+index 7b22ef7..296b377 100644
+--- a/src/gl/fpe_shader.c
++++ b/src/gl/fpe_shader.c
+@@ -355,7 +355,7 @@ const char* const* fpe_VertexShader(shaderconv_need_t* need, fpe_state_t *state)
+         if(need)
+             t = (need->need_texs&(1<<i))?1:0;
+         if(t) {
+-            sprintf(buff, "varying highp %s _gl4es_TexCoord_%d;\n", texvecsize[t-1], i);
++            sprintf(buff, "%svarying highp %s _gl4es_TexCoord_%d;\n", hardext.glsl300es ? "centroid " : "", texvecsize[t-1], i);
+             ShadAppend(buff);
+             headers++;
+             if(state->texture[i].texmat) {
+@@ -919,7 +919,7 @@ const char* const* fpe_FragmentShader(shaderconv_need_t* need, fpe_state_t *stat
+             if(t && !need->need_texs&(1<<i))
+                 t = 0;
+         if(t) {
+-            sprintf(buff, "varying highp %s _gl4es_TexCoord_%d;\n", texvecsize[t-1], i);
++            sprintf(buff, "%svarying highp %s _gl4es_TexCoord_%d;\n", hardext.glsl300es ? "centroid " : "", texvecsize[t-1], i);
+             ShadAppend(buff);
+             sprintf(buff, "uniform %s _gl4es_TexSampler_%d;\n", texsampler[t-1], i);
+             ShadAppend(buff);
+diff --git a/src/gl/raster.c b/src/gl/raster.c
+index 42dd49f..a06dd7f 100644
+--- a/src/gl/raster.c
++++ b/src/gl/raster.c
+@@ -81,7 +81,7 @@ void APIENTRY_GL4ES gl4es_glWindowPos3f(GLfloat x, GLfloat y, GLfloat z) {
+ void APIENTRY_GL4ES gl4es_glViewport(GLint x, GLint y, GLsizei width, GLsizei height) {
+ 	if (glstate->fbo.current_fb->id != 0) {
+     	gltexture_t *tex = gl4es_getTexture(glstate->fbo.current_fb->t_color[0], glstate->fbo.current_fb->color[0]);
+-		if (tex->fbtex_ratio > 0.0f) {
++		if (tex && tex->fbtex_ratio > 0.0f) {
+ 			width *= tex->fbtex_ratio;
+ 			height *= tex->fbtex_ratio;
+ 			x *= tex->fbtex_ratio;
+@@ -120,7 +120,7 @@ void APIENTRY_GL4ES gl4es_glViewport(GLint x, GLint y, GLsizei width, GLsizei he
+ void APIENTRY_GL4ES gl4es_glScissor(GLint x, GLint y, GLsizei width, GLsizei height) {
+ 	if (glstate->fbo.current_fb->id != 0) {
+     	gltexture_t *tex = gl4es_getTexture(glstate->fbo.current_fb->t_color[0], glstate->fbo.current_fb->color[0]);
+-		if (tex->fbtex_ratio > 0.0f) {
++		if (tex && tex->fbtex_ratio > 0.0f) {
+ 			width *= tex->fbtex_ratio;
+ 			height *= tex->fbtex_ratio;
+ 			x *= tex->fbtex_ratio;
+diff --git a/src/gl/shaderconv.c b/src/gl/shaderconv.c
+index 3d0f46b..b617825 100644
+--- a/src/gl/shaderconv.c
++++ b/src/gl/shaderconv.c
+@@ -492,22 +492,36 @@ char* ConvertShader(const char* pEntry, int isVertex, shaderconv_need_t *need)
+   int wanthighp = !fpeShader;
+   if(wanthighp && !hardext.highp) wanthighp = 0;
+   int versionHeader = 0;
+-  #if 0
+-  // support for higher glsl require much more work
+-  // around some keyword
+-  // like in/out that depends on the shader being vertex or fragment
+-  // and a few other little things...
+-  if(versionString && strcmp(versionString, "120")==0)
+-     version120 = 1;
+-  if(version120) {
+-    if(hardext.glsl120) versionHeader = 1;
+-    else if(hardext.glsl310es) versionHeader = 2;
+-    else if(hardext.glsl300es) { versionHeader = 3; /* location on uniform not supported ! */ }
+-    /* else no location or in / out are supported */
++  int use300es = (fpeShader && hardext.glsl300es &&
++                  !strstr(pBuffer, "GL_ARM_shader_framebuffer_fetch") &&
++                  !strstr(pBuffer, "GL_IMG_texture_stream2"));
++  if(use300es) {
++    if(isVertex) {
++      sprintf(GLESFullHeader,
++        "#version 300 es\n"
++        "precision %s float;\n"
++        "precision %s int;\n"
++        "#define attribute in\n"
++        "#define varying out\n",
++        wanthighp ? "highp" : "mediump",
++        wanthighp ? "highp" : "mediump");
++    } else {
++      sprintf(GLESFullHeader,
++        "#version 300 es\n"
++        "precision %s float;\n"
++        "precision %s int;\n"
++        "#define varying in\n"
++        "out vec4 _gl4es_OutFragColor;\n"
++        "#define gl_FragColor _gl4es_OutFragColor\n"
++        "#define texture2D texture\n"
++        "#define texture2DProj textureProj\n"
++        "#define textureCube texture\n",
++        wanthighp ? "highp" : "mediump",
++        wanthighp ? "highp" : "mediump");
++    }
++  } else {
++    sprintf(GLESFullHeader, GLESHeader[versionHeader], "", (wanthighp)?"highp":"mediump", (wanthighp)?"highp":"mediump");
+   }
+-  #endif
+-  //sprintf(GLESFullHeader, GLESHeader, (wanthighp && hardext.highp==1 && !isVertex)?GLESUseFragHighp:"", (wanthighp)?"highp":"mediump", (wanthighp)?"highp":"mediump");
+-  sprintf(GLESFullHeader, GLESHeader[versionHeader], "", (wanthighp)?"highp":"mediump", (wanthighp)?"highp":"mediump");
+ 
+   int tmpsize = strlen(pBuffer)*2+strlen(GLESFullHeader)+100;
+   char* Tmp = (char*)calloc(1, tmpsize);
+@@ -524,9 +538,10 @@ char* ConvertShader(const char* pEntry, int isVertex, shaderconv_need_t *need)
+     memmove(Tmp, newptr, strlen(newptr)+1);
+     Tmp = gl4es_inplace_insert(Tmp, GLESFullHeader, Tmp, &tmpsize);
+   }
+-  int headline = 3;
++  int headline = use300es ? gl4es_countline(GLESFullHeader) : 3;
+   // move all "#extension in header zone"
+-  while (strstr(Tmp, "#extension") && strstr(Tmp, "#extension")>gl4es_getline(Tmp, headline-2)) {
++  int extLine = use300es ? 1 : (headline - 2);
++  while (strstr(Tmp, "#extension") && strstr(Tmp, "#extension")>gl4es_getline(Tmp, extLine)) {
+     char* ext = strstr(Tmp, "#extension");
+     size_t l = (uintptr_t)strstr(ext, "\n")-(uintptr_t)ext + sizeof("\n");
+ #ifndef _MSC_VER
+@@ -537,14 +552,15 @@ char* ConvertShader(const char* pEntry, int isVertex, shaderconv_need_t *need)
+     memset(e, 0, l);
+     strncpy(e, ext, l-1);
+     Tmp = gl4es_inplace_replace_simple(Tmp, &tmpsize, e, "");
+-    Tmp = gl4es_inplace_insert(gl4es_getline(Tmp, headline-2), e, Tmp, &tmpsize);
++    Tmp = gl4es_inplace_insert(gl4es_getline(Tmp, extLine), e, Tmp, &tmpsize);
+     ++headline;
++    ++extLine;
+   }
+   // check if gl_FragDepth is used
+   int fragdepth = (strstr(pBuffer, "gl_FragDepth"))?1:0;
+   const char* GLESUseFragDepth = "#extension GL_EXT_frag_depth : enable\n";
+   const char* GLESFakeFragDepth = "mediump float fakeFragDepth = 0.0;\n";
+-  if (fragdepth) {
++  if (fragdepth && !use300es) {
+     /* If #extension is used, it should be placed before the second line of the header. */
+     if(hardext.fragdepth)
+       Tmp = gl4es_inplace_insert(gl4es_getline(Tmp, 1), GLESUseFragDepth, Tmp, &tmpsize);
+@@ -553,11 +569,15 @@ char* ConvertShader(const char* pEntry, int isVertex, shaderconv_need_t *need)
+     headline++;
+   }
+ 
+-  const char* GLESUseShaderNonConstantGlobalInitialzers = "#extension GL_EXT_shader_non_constant_global_initializers : enable\n";
+-  Tmp = gl4es_inplace_insert(gl4es_getline(Tmp, 1), GLESUseShaderNonConstantGlobalInitialzers, Tmp, &tmpsize);
+-  ++headline;
+-
+-  Tmp = gl4es_inplace_insert(gl4es_getline(Tmp, headline-1), "#define GL4ES\n", Tmp, &tmpsize);
++  if(!use300es) {
++    const char* GLESUseShaderNonConstantGlobalInitialzers = "#extension GL_EXT_shader_non_constant_global_initializers : enable\n";
++    Tmp = gl4es_inplace_insert(gl4es_getline(Tmp, 1), GLESUseShaderNonConstantGlobalInitialzers, Tmp, &tmpsize);
++    ++headline;
++    Tmp = gl4es_inplace_insert(gl4es_getline(Tmp, headline-1), "#define GL4ES\n", Tmp, &tmpsize);
++  } else {
++    Tmp = gl4es_inplace_insert(gl4es_getline(Tmp, headline), "#define GL4ES\n", Tmp, &tmpsize);
++    ++headline;
++  }
+ 
+   int derivatives = (strstr(pBuffer, "dFdx(") || strstr(pBuffer, "dFdy(") || strstr(pBuffer, "fwidth("))?1:0;
+   const char* GLESUseDerivative = "#extension GL_OES_standard_derivatives : enable\n";
+@@ -566,7 +586,7 @@ char* ConvertShader(const char* pEntry, int isVertex, shaderconv_need_t *need)
+   "float dFdy(float p) {return 0.0001;}\nvec2 dFdy(vec2 p) {return vec2(0.0001);}\nvec3 dFdy(vec3 p) {return vec3(0.0001);}\n"
+   "float fwidth(float p) {return abs(dFdx(p))+abs(dFdy(p));}\nvec2 fwidth(vec2 p) {return abs(dFdx(p))+abs(dFdy(p));}\n"
+   "vec3 fwidth(vec3 p) {return abs(dFdx(p))+abs(dFdy(p));}\n";
+-  if (derivatives) {
++  if (derivatives && !use300es) {
+     /* If #extension is used, it should be placed before the second line of the header. */
+     if(hardext.derivatives)
+       Tmp = gl4es_inplace_insert(gl4es_getline(Tmp, 1), GLESUseDerivative, Tmp, &tmpsize);
+@@ -963,8 +983,8 @@ char* ConvertShader(const char* pEntry, int isVertex, shaderconv_need_t *need)
+         ++p;
+     }
+   }*/
+-  // cleaning up the "centroid" keyword...
+-  if(strstr(Tmp, "centroid"))
++  // cleaning up the "centroid" keyword... (preserve in GLSL ES 3.00 for MSAA atlas anti-bleed)
++  if(!use300es && strstr(Tmp, "centroid"))
+   {
+     char *p = Tmp;
+     while((p=strstr(p, "centroid"))!=NULL)
+diff --git a/src/glx/hardext.c b/src/glx/hardext.c
+index e8d66c4..a47d2fd 100644
+--- a/src/glx/hardext.c
++++ b/src/glx/hardext.c
+@@ -59,6 +59,52 @@ static int testGLSL(const char* version, int uniformLoc) {
+     return compiled;
+ }
+ 
++static int testGLSL300Centroid(void) {
++    LOAD_GLES2(glCreateShader);
++    LOAD_GLES2(glShaderSource);
++    LOAD_GLES2(glCompileShader);
++    LOAD_GLES2(glGetShaderiv);
++    LOAD_GLES2(glDeleteShader);
++    LOAD_GLES(glGetError);
++    if(!gles_glCreateShader || !gles_glShaderSource || !gles_glCompileShader || !gles_glGetShaderiv)
++        return 0;
++    const char* vsSrc =
++        "#version 300 es\n"
++        "precision mediump float;\n"
++        "precision mediump int;\n"
++        "#define attribute in\n"
++        "#define varying out\n"
++        "attribute highp vec4 p;\n"
++        "attribute highp vec4 t;\n"
++        "centroid varying highp vec4 tc;\n"
++        "void main() { tc = t; gl_Position = p; }\n";
++    const char* fsSrc =
++        "#version 300 es\n"
++        "precision mediump float;\n"
++        "precision mediump int;\n"
++        "#define varying in\n"
++        "out vec4 _gl4es_OutFragColor;\n"
++        "#define gl_FragColor _gl4es_OutFragColor\n"
++        "#define texture2D texture\n"
++        "#define texture2DProj textureProj\n"
++        "centroid varying highp vec4 tc;\n"
++        "uniform sampler2D s;\n"
++        "void main() { gl_FragColor = texture2DProj(s, tc); }\n";
++    GLuint vs = gles_glCreateShader(GL_VERTEX_SHADER);
++    GLuint fs = gles_glCreateShader(GL_FRAGMENT_SHADER);
++    gles_glShaderSource(vs, 1, &vsSrc, NULL);
++    gles_glCompileShader(vs);
++    gles_glShaderSource(fs, 1, &fsSrc, NULL);
++    gles_glCompileShader(fs);
++    GLint okV = 0, okF = 0;
++    gles_glGetShaderiv(vs, GL_COMPILE_STATUS, &okV);
++    gles_glGetShaderiv(fs, GL_COMPILE_STATUS, &okF);
++    gles_glDeleteShader(vs);
++    gles_glDeleteShader(fs);
++    if(gles_glGetError) while(gles_glGetError() != GL_NO_ERROR) {}
++    return (okV && okF) ? 1 : 0;
++}
++
+ static int testTextureCubeLod() {
+     LOAD_GLES2(glCreateShader);
+     LOAD_GLES2(glShaderSource);
+@@ -497,7 +543,7 @@ void GetHardwareExtensions(int notest)
+     if(hardext.esversion>1) {
+         if(testGLSL("#version 120", 1))
+             hardext.glsl120 = 1;
+-        if(testGLSL("#version 300 es", 0))
++        if(testGLSL300Centroid())
+             hardext.glsl300es = 1;
+         if(testGLSL("#version 310 es", 1))
+             hardext.glsl310es = 1;

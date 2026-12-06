@@ -1,0 +1,51 @@
+# Toolchains & build outputs
+.tools/
+build/
+engine-patches/lib/
+web/dist/
+node_modules/
+
+# Third-party unmodified SDKs / prebuilt libs
+vr-android/third_party/
+
+# Extracted game assets, sounds, music & compiled Wasm/APK bundles (copyrighted / build outputs)
+web/public/oldpe.*
+web/public/assets/
+web/public/sounds/
+web/public/music/
+web/public/manifest.json
+*.apk
+*.exe
+*.jks
+*.keystore
+keystore.txt
+
+# Private ops backend, mailer, admin dashboard, release metadata & local server address
+server/
+scripts/serve.mjs
+scripts/start_server.ps1
+scripts/publish_release.mjs
+web/public/admin.html
+releases.json
+vr-android/local_server.txt
+
+# Runtime server data, accounts DB, worlds, backups, credentials & logs (private)
+serverdata/
+*.db
+*.db-shm
+*.db-wal
+*.log
+.env
+.env.*
+server.txt
+
+# Legacy scratch files / root draft screenshots (curated shots live in docs/screenshots/)
+PLAN.md
+screenshot-*.jpg
+
+# Nested upstream repo (modifications exported in patches/gl4es.patch)
+engine-patches/gl4es/
+
+# OS clutter
+.DS_Store
+Thumbs.db

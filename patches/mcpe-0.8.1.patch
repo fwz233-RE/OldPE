@@ -1,0 +1,4193 @@
+diff --git a/minecraftpe/headers/gui/Screen.hpp b/minecraftpe/headers/gui/Screen.hpp
+index 3fc6dfc..e3385d3 100644
+--- a/minecraftpe/headers/gui/Screen.hpp
++++ b/minecraftpe/headers/gui/Screen.hpp
+@@ -43,6 +43,12 @@ struct Screen : public GuiComponent{
+ 	virtual bool_t isErrorScreen();
+ 	virtual bool_t isInGameScreen();
+ 	virtual bool_t closeOnPlayerHurt();
++	virtual bool_t wantsVirtualCursor() const {
++		return 0;
++	}
++	virtual bool_t hasHotbar() const {
++		return 0;
++	}
+ 	virtual void confirmResult(bool_t, int32_t) {
+ 	}
+ 	virtual void lostFocus();
+diff --git a/minecraftpe/headers/gui/screens/ArmorScreen.hpp b/minecraftpe/headers/gui/screens/ArmorScreen.hpp
+index 3c32fd6..b11d2a0 100644
+--- a/minecraftpe/headers/gui/screens/ArmorScreen.hpp
++++ b/minecraftpe/headers/gui/screens/ArmorScreen.hpp
+@@ -43,10 +43,14 @@ struct ArmorScreen: Screen, Touch::IInventoryPaneCallback
+ 	virtual ~ArmorScreen();
+ 	virtual void render(int32_t, int32_t, float);
+ 	virtual void init();
++	virtual bool_t wantsVirtualCursor() const override {
++		return 1;
++	}
+ 	virtual void setupPositions();
+ 	virtual bool_t handleBackEvent(bool_t);
+ 	virtual void tick();
+ 	virtual bool_t renderGameBehind();
++	virtual void onInternetUpdate();
+ 	virtual void buttonClicked(Button*);
+ 	virtual bool_t addItem(const Touch::InventoryPane*, int32_t);
+ 	virtual bool_t isAllowed(int32_t);
+diff --git a/minecraftpe/headers/gui/screens/BaseContainerScreen.hpp b/minecraftpe/headers/gui/screens/BaseContainerScreen.hpp
+index c6f76a8..70ef290 100644
+--- a/minecraftpe/headers/gui/screens/BaseContainerScreen.hpp
++++ b/minecraftpe/headers/gui/screens/BaseContainerScreen.hpp
+@@ -23,4 +23,7 @@ struct BaseContainerScreen: Screen
+ 	virtual bool_t closeOnPlayerHurt() {
+ 		return 1;
+ 	}
++	virtual bool_t wantsVirtualCursor() const override {
++		return 1;
++	}
+ };
+diff --git a/minecraftpe/headers/gui/screens/CreativeInventoryScreen.hpp b/minecraftpe/headers/gui/screens/CreativeInventoryScreen.hpp
+index f309497..4b07683 100644
+--- a/minecraftpe/headers/gui/screens/CreativeInventoryScreen.hpp
++++ b/minecraftpe/headers/gui/screens/CreativeInventoryScreen.hpp
+@@ -65,4 +65,10 @@ struct CreativeInventoryScreen: Screen, Touch::IInventoryPaneCallback
+ 	virtual bool_t addItem(const Touch::InventoryPane*, int32_t);
+ 	virtual bool_t isAllowed(int32_t);
+ 	virtual std::vector<const ItemInstance*> getItems(const Touch::InventoryPane*);
++	virtual bool_t wantsVirtualCursor() const override {
++		return 1;
++	}
++	virtual bool_t hasHotbar() const override {
++		return 1;
++	}
+ };
+diff --git a/minecraftpe/headers/gui/screens/DeathScreen.hpp b/minecraftpe/headers/gui/screens/DeathScreen.hpp
+index 4dfc663..7dfbb61 100644
+--- a/minecraftpe/headers/gui/screens/DeathScreen.hpp
++++ b/minecraftpe/headers/gui/screens/DeathScreen.hpp
+@@ -16,6 +16,9 @@ struct DeathScreen: Screen
+ 	virtual void init();
+ 	virtual void setupPositions();
+ 	virtual void tick();
++	virtual bool_t handleBackEvent(bool_t) {
++		return 1;
++	}
+ 	virtual bool_t renderGameBehind() {
+ 		return 1;
+ 	}
+diff --git a/minecraftpe/headers/gui/screens/FurnaceScreen.hpp b/minecraftpe/headers/gui/screens/FurnaceScreen.hpp
+index 0eb1620..081e7bb 100644
+--- a/minecraftpe/headers/gui/screens/FurnaceScreen.hpp
++++ b/minecraftpe/headers/gui/screens/FurnaceScreen.hpp
+@@ -60,6 +60,7 @@ struct FurnaceScreen: BaseContainerScreen, Touch::IInventoryPaneCallback
+ 	virtual void setupPositions();
+ 	virtual void tick();
+ 	virtual bool_t renderGameBehind();
++	virtual void onInternetUpdate();
+ 	virtual void buttonClicked(Button*);
+ 	virtual bool_t addItem(const Touch::InventoryPane*, int32_t);
+ 	virtual bool_t isAllowed(int32_t);
+diff --git a/minecraftpe/headers/gui/screens/IngameBlockSelectionScreen.hpp b/minecraftpe/headers/gui/screens/IngameBlockSelectionScreen.hpp
+index eaa83e8..7eca96b 100644
+--- a/minecraftpe/headers/gui/screens/IngameBlockSelectionScreen.hpp
++++ b/minecraftpe/headers/gui/screens/IngameBlockSelectionScreen.hpp
+@@ -31,4 +31,10 @@ struct IngameBlockSelectionScreen: Screen
+ 	virtual void mouseClicked(int32_t, int32_t, int32_t);
+ 	virtual void mouseReleased(int32_t, int32_t, int32_t);
+ 	virtual void keyPressed(int32_t);
++	virtual bool_t wantsVirtualCursor() const override {
++		return 1;
++	}
++	virtual bool_t hasHotbar() const override {
++		return 1;
++	}
+ };
+diff --git a/minecraftpe/headers/gui/screens/PaneCraftingScreen.hpp b/minecraftpe/headers/gui/screens/PaneCraftingScreen.hpp
+index 36d881c..88877c2 100644
+--- a/minecraftpe/headers/gui/screens/PaneCraftingScreen.hpp
++++ b/minecraftpe/headers/gui/screens/PaneCraftingScreen.hpp
+@@ -43,6 +43,9 @@ struct PaneCraftingScreen: Screen, IItemPaneCallback
+ 	virtual ~PaneCraftingScreen();
+ 	virtual void render(int32_t, int32_t, float);
+ 	virtual void init();
++	virtual bool_t wantsVirtualCursor() const override {
++		return 1;
++	}
+ 	virtual void setupPositions();
+ 	virtual bool_t handleBackEvent(bool_t);
+ 	virtual void tick();
+diff --git a/minecraftpe/headers/gui/screens/Touch_IngameBlockSelectionScreen.hpp b/minecraftpe/headers/gui/screens/Touch_IngameBlockSelectionScreen.hpp
+index 190a80e..17ac0aa 100644
+--- a/minecraftpe/headers/gui/screens/Touch_IngameBlockSelectionScreen.hpp
++++ b/minecraftpe/headers/gui/screens/Touch_IngameBlockSelectionScreen.hpp
+@@ -29,6 +29,7 @@ namespace Touch {
+ 		virtual void setupPositions();
+ 		virtual void tick();
+ 		virtual void removed();
++		virtual void onInternetUpdate();
+ 		virtual bool_t hasClippingArea(IntRectangle&);
+ 		virtual void buttonClicked(Button*);
+ 		virtual void mouseClicked(int32_t, int32_t, int32_t);
+@@ -36,5 +37,11 @@ namespace Touch {
+ 		virtual bool_t addItem(const InventoryPane*, int32_t);
+ 		virtual bool_t isAllowed(int32_t);
+ 		virtual std::vector<const ItemInstance*> getItems(const InventoryPane*);
++		virtual bool_t wantsVirtualCursor() const override {
++			return 1;
++		}
++		virtual bool_t hasHotbar() const override {
++			return 1;
++		}
+ 	};
+ }
+diff --git a/minecraftpe/headers/level/MultiPlayerLevel.hpp b/minecraftpe/headers/level/MultiPlayerLevel.hpp
+index a32254d..32e513d 100644
+--- a/minecraftpe/headers/level/MultiPlayerLevel.hpp
++++ b/minecraftpe/headers/level/MultiPlayerLevel.hpp
+@@ -29,18 +29,18 @@ struct MultiPlayerLevel: Level
+ 		return v3;
+ 	}
+ 	void putEntity(int32_t eid, Entity* ent) {
+-		//TODO check
+-		auto&& p = this->field_BAC.find(eid);
++		auto p = this->field_BAC.find(eid);
+ 		if (p != this->field_BAC.end()) {
+ 			this->removeEntity(p->second);
+ 			this->field_BC4.erase(p->second);
++			this->field_BAC.erase(p);
+ 		}
+ 		this->field_BC4.insert(ent);
+ 		ent->entityId = eid;
+ 		if (!this->addEntity(ent)) {
+ 			this->field_BDC.insert(ent);
+ 		}
+-		this->field_BAC.insert(std::pair<int,Entity*>(eid, ent));
++		this->field_BAC[eid] = ent;
+ 	}
+ 
+ 	MultiPlayerLevel(LevelStorage* a2, const std::string& a3, const LevelSettings& a4, bool a5, int a6, Dimension* a7) :
+@@ -56,13 +56,12 @@ struct MultiPlayerLevel: Level
+ 			this->updateSkyDarken();
+ 			int32_t v3 = 10;
+ 			do {
+-				//TODO check
+ 				if (this->field_BDC.size() == 0) break;
+ 
+-				auto&& e = this->field_BDC.rbegin();
+-				this->field_BDC.erase(*e);
+-				if (this->entities.end() == std::find(this->entities.begin(), this->entities.end(), *e)) {
+-					this->addEntity(*e);
++				Entity* ent = *this->field_BDC.rbegin();
++				this->field_BDC.erase(ent);
++				if (ent && this->entities.end() == std::find(this->entities.begin(), this->entities.end(), ent)) {
++					this->addEntity(ent);
+ 				}
+ 				--v3;
+ 			} while (v3);
+@@ -81,7 +80,7 @@ struct MultiPlayerLevel: Level
+ 				}
+ 			}
+ 		} else {
+-			this->tick();
++			Level::tick();
+ 		}
+ 	}
+ 	virtual bool_t tickPendingTicks(bool_t) {
+diff --git a/minecraftpe/headers/network/packet/AddMobPacket.hpp b/minecraftpe/headers/network/packet/AddMobPacket.hpp
+index 8c635de..8a4d69e 100644
+--- a/minecraftpe/headers/network/packet/AddMobPacket.hpp
++++ b/minecraftpe/headers/network/packet/AddMobPacket.hpp
+@@ -72,7 +72,7 @@ struct AddMobPacket : Packet{
+ 		stream->Read<char>(v6);
+ 		input.stream = stream;
+ 		this->readData = SynchedEntityData::unpack(&input);
+-		this->pitch = PacketUtil::Rot_degreesToChar((float)rotDegC);
++		this->pitch = PacketUtil::Rot_charToDegrees(rotDegC);
+ 		v5 = v6;
+ 		this->yaw = PacketUtil::Rot_charToDegrees(v5);
+ 	}
+diff --git a/minecraftpe/headers/network/packet/AddPlayerPacket.hpp b/minecraftpe/headers/network/packet/AddPlayerPacket.hpp
+index 61067bf..f690fcd 100644
+--- a/minecraftpe/headers/network/packet/AddPlayerPacket.hpp
++++ b/minecraftpe/headers/network/packet/AddPlayerPacket.hpp
+@@ -79,7 +79,7 @@ struct AddPlayerPacket : Packet{
+ 		RakDataInput v7;
+ 		v7.stream = stream;
+ 		this->entityData = SynchedEntityData::unpack(&v7);
+-		this->yaw = PacketUtil::Rot_degreesToChar(yaw); //XXX possible mcpe bug here
++		this->yaw = PacketUtil::Rot_charToDegrees(yaw);
+ 		this->pitch = PacketUtil::Rot_charToDegrees(pitch);
+ 
+ 	}
+diff --git a/minecraftpe/headers/network/packet/EntityDataPacket.hpp b/minecraftpe/headers/network/packet/EntityDataPacket.hpp
+index e5b64ed..c74129a 100644
+--- a/minecraftpe/headers/network/packet/EntityDataPacket.hpp
++++ b/minecraftpe/headers/network/packet/EntityDataPacket.hpp
+@@ -40,9 +40,10 @@ struct EntityDataPacket : Packet{
+ 		a1.stream = stream;
+ 		Tag* v5 = Tag::readNamedTag(&a1);
+ 		if (!v5 || v5->getId() != 10) {
+-			v5 = 0;
++			delete v5;
++			this->data = CompoundTag();
++			return;
+ 		}
+-		//TODO this will crash on fail, check should it actually happen
+ 		this->data = *(CompoundTag*) (v5);
+ 		delete v5;
+ 	}
+diff --git a/minecraftpe/headers/network/packet/SetTimePacket.hpp b/minecraftpe/headers/network/packet/SetTimePacket.hpp
+index a07ce58..fd93629 100644
+--- a/minecraftpe/headers/network/packet/SetTimePacket.hpp
++++ b/minecraftpe/headers/network/packet/SetTimePacket.hpp
+@@ -5,12 +5,25 @@
+ struct SetTimePacket : Packet{
+ 	int32_t timeValue;
+ 	bool stopTime;
+-	char align, align1, align2;
+-	SetTimePacket() {
++	bool isNether;
++	bool hasBossMarker;
++	bool bossDefeated;
++	bool isRaining;
++	bool isThundering;
++	uint8_t bossX;
++	uint8_t bossZ;
++	SetTimePacket() : timeValue(0), stopTime(false), isNether(false), hasBossMarker(false), bossDefeated(false), isRaining(false), isThundering(false), bossX(128), bossZ(128) {
+ 	}
+ 	SetTimePacket(int32_t tv, bool_t stopTime) {
+ 		this->timeValue = tv;
+ 		this->stopTime = stopTime;
++		this->isNether = false;
++		this->hasBossMarker = false;
++		this->bossDefeated = false;
++		this->isRaining = false;
++		this->isThundering = false;
++		this->bossX = 128;
++		this->bossZ = 128;
+ 	}
+ 
+ 	virtual ~SetTimePacket() {
+@@ -18,11 +31,47 @@ struct SetTimePacket : Packet{
+ 	virtual void write(RakNet::BitStream* stream) {
+ 		stream->Write<uint8_t>(PID_SET_TIME_PACKET);
+ 		stream->Write<int32_t>(this->timeValue);
+-		stream->Write<bool>(this->stopTime);
++		uint8_t flags = (this->stopTime ? 0x80 : 0x00)
++			| (this->isNether ? 0x40 : 0x00)
++			| (this->hasBossMarker ? 0x20 : 0x00)
++			| (this->bossDefeated ? 0x10 : 0x00)
++			| ((!this->isNether && this->isRaining) ? 0x01 : 0x00)
++			| ((!this->isNether && this->isRaining && this->isThundering) ? 0x02 : 0x00);
++		stream->Write<uint8_t>(flags);
++		if(this->hasBossMarker) {
++			stream->Write<uint8_t>(this->bossX);
++			stream->Write<uint8_t>(this->bossZ);
++		}
+ 	}
+ 	virtual void read(RakNet::BitStream* stream) {
+ 		stream->Read<int32_t>(this->timeValue);
+-		stream->Read<bool>(this->stopTime);
++		uint8_t flags = 0;
++		this->hasBossMarker = false;
++		this->bossDefeated = false;
++		this->isRaining = false;
++		this->isThundering = false;
++		this->bossX = 128;
++		this->bossZ = 128;
++		if(stream->Read<uint8_t>(flags)) {
++			this->stopTime = (flags & 0x80) != 0;
++			this->isNether = (flags & 0x40) != 0;
++			this->hasBossMarker = (flags & 0x20) != 0;
++			this->bossDefeated = (flags & 0x10) != 0;
++			this->isRaining = !this->isNether && ((flags & 0x01) != 0);
++			this->isThundering = this->isRaining && ((flags & 0x02) != 0);
++			if(this->hasBossMarker) {
++				uint8_t bx = 128, bz = 128;
++				if(stream->Read<uint8_t>(bx) && stream->Read<uint8_t>(bz)) {
++					this->bossX = bx;
++					this->bossZ = bz;
++				} else {
++					this->hasBossMarker = false;
++				}
++			}
++		} else {
++			this->stopTime = false;
++			this->isNether = false;
++		}
+ 	}
+ 	virtual void handle(const RakNet::RakNetGUID& a2, NetEventCallback* a3) {
+ 		a3->handle(a2, this);
+diff --git a/minecraftpe/headers/rendering/entity/SpiderRenderer.hpp b/minecraftpe/headers/rendering/entity/SpiderRenderer.hpp
+index 97ca705..5f647ad 100644
+--- a/minecraftpe/headers/rendering/entity/SpiderRenderer.hpp
++++ b/minecraftpe/headers/rendering/entity/SpiderRenderer.hpp
+@@ -15,6 +15,7 @@ struct SpiderRenderer: MobRenderer
+ 	}
+ 	virtual int32_t prepareArmor(Mob* a2, int32_t a3, float a4) {
+ 		if (a3) return -1;
++		if (a2 && a2->synchedEntityData.getByte(24) == 6) return -1;
+ 
+ 		this->bindTexture("mob/spider_eyes.png");
+ 		glColor4f(1, 1, 1, 1);
+diff --git a/minecraftpe/impl/Minecraft.cpp b/minecraftpe/impl/Minecraft.cpp
+index b7ff204..38d6143 100644
+--- a/minecraftpe/impl/Minecraft.cpp
++++ b/minecraftpe/impl/Minecraft.cpp
+@@ -462,6 +462,15 @@ void Minecraft::_levelGenerated(void) {
+ 	this->progressMessageIndex = 0;
+ }
+ void Minecraft::resetPlayer(Player* a2) {
++	if(this->level && this->level->isClient) {
++		// In multiplayer, reset local vitals only and let the server's authoritative
++		// teleport/SetTimePacket/MovePlayerPacket place the player in the target world.
++		a2->reset();
++		a2->motionX = 0.0f;
++		a2->motionY = 0.0f;
++		a2->motionZ = 0.0f;
++		return;
++	}
+ 	this->level->validateSpawn();
+ 	a2->reset();
+ 	TilePos result = a2->hasRespawnPosition() ? a2->getRespawnPosition() : this->level->getSharedSpawnPos();
+@@ -791,7 +800,16 @@ void Minecraft::setScreen(Screen* screen) {
+ 		this->grabMouse();
+ 	}
+ }
++extern bool g_oldpeNetherAtmosphere;
++extern bool g_oldpeNetherHasBoss;
++extern bool g_oldpeNetherBossDefeated;
++extern void oldpe_weather_reset();
++
+ void Minecraft::leaveGame(bool_t a2, bool_t a3) {
++	g_oldpeNetherAtmosphere = false;
++	g_oldpeNetherHasBoss = false;
++	g_oldpeNetherBossDefeated = false;
++	oldpe_weather_reset();
+ 	bool field_CF4; // r5
+ 	bool v7; // r7
+ 	LevelStorage* ls; // r0
+@@ -1005,6 +1023,10 @@ void Minecraft::tick(int32_t a2, int32_t a3) {
+ 			if(!this->field_16C) {
+ 				this->gameRenderer->tick(a2, a3);
+ 				this->levelRenderer->tick();
++				extern void oldpe_weather_tick(Minecraft* mc);
++				extern void oldpe_jukebox_tick(Minecraft* mc);
++				oldpe_weather_tick(this);
++				oldpe_jukebox_tick(this);
+ 				this->level->difficulty = this->options.difficulty;
+ 				if(this->level->isClient) this->level->difficulty = 1;
+ 				this->level->tickEntities();
+diff --git a/minecraftpe/impl/Motive.cpp b/minecraftpe/impl/Motive.cpp
+index 67cff93..752e6d8 100644
+--- a/minecraftpe/impl/Motive.cpp
++++ b/minecraftpe/impl/Motive.cpp
+@@ -4,12 +4,12 @@ Motive Motive::Kebab("Kebab", 16, 16, 0, 0, 1);
+ Motive Motive::Aztec("Aztec", 16, 16, 16, 0, 1);
+ Motive Motive::Alban("Alban", 16, 16, 32, 0, 1);
+ Motive Motive::Aztec2("Aztec2", 16, 16, 48, 0, 1);
+-Motive Motive::Bomb("Bomb", 16, 16, 48, 0, 1);
++Motive Motive::Bomb("Bomb", 16, 16, 64, 0, 1);
+ Motive Motive::Plant("Plant", 16, 16, 80, 0, 1);
+ Motive Motive::Wasteland("Wasteland", 16, 16, 96, 0, 1);
+ Motive Motive::Pool("Pool", 32, 16, 0, 32, 1);
+ Motive Motive::Courbet("Courbet", 32, 16, 32, 32, 1);
+-Motive Motive::Sea("Sea", 32, 16, 32, 32, 1);
++Motive Motive::Sea("Sea", 32, 16, 64, 32, 1);
+ Motive Motive::Sunset("Sunset", 32, 16, 96, 32, 1);
+ Motive Motive::Creebet("Creebet", 32, 16, 128, 32, 1);
+ Motive Motive::Wanderer("Wanderer", 16, 32, 0, 64, 1);
+@@ -38,8 +38,9 @@ Motive::Motive(std::string name, int32_t w, int32_t h, int32_t uo, int32_t vo, b
+ std::vector<const Motive*> Motive::getAllMotivesAsList(void) {
+ 	std::vector<const Motive*> vec;
+ 	vec.push_back(&Motive::Kebab);
+-	vec.push_back(&Motive::Aztec2);
++	vec.push_back(&Motive::Aztec);
+ 	vec.push_back(&Motive::Alban);
++	vec.push_back(&Motive::Aztec2);
+ 	vec.push_back(&Motive::Bomb);
+ 	vec.push_back(&Motive::Plant);
+ 	vec.push_back(&Motive::Wasteland);
+diff --git a/minecraftpe/impl/entity/Creeper.cpp b/minecraftpe/impl/entity/Creeper.cpp
+index 42a6e5b..cddf34b 100644
+--- a/minecraftpe/impl/entity/Creeper.cpp
++++ b/minecraftpe/impl/entity/Creeper.cpp
+@@ -42,17 +42,21 @@ void Creeper::setSwellDir(int32_t a2) {
+ 
+ void Creeper::tick() {
+ 	this->prevSwellTime = this->swellTime;
+-	if(this->level->isClient && this->getSwellDir() > 0) {
+-		if(!this->swellTime) {
+-			this->level->playSound(this, "random.fuse", 1.0, 0.5);
+-		}
+-		int v3 = this->swellTime + 1;
+-		if(v3 < 0) {
+-			v3 = 0;
+-		}
+-		this->swellTime = v3;
+-		if(this->swellTime > 29) {
+-			this->swellTime = 30;
++	if(this->level->isClient) {
++		if(this->getSwellDir() > 0) {
++			if(!this->swellTime) {
++				this->level->playSound(this, "random.fuse", 1.0, 0.5);
++			}
++			int v3 = this->swellTime + 1;
++			if(v3 < 0) {
++				v3 = 0;
++			}
++			this->swellTime = v3;
++			if(this->swellTime > 29) {
++				this->swellTime = 30;
++			}
++		} else if(this->swellTime > 0) {
++			this->swellTime -= 1;
+ 		}
+ 	}
+ 	Monster::tick();
+@@ -63,7 +67,7 @@ void Creeper::tick() {
+ bool_t Creeper::interactWithPlayer(Player* a2) {
+ 	ItemInstance* sel = a2->inventory->getSelected();
+ 	if(!sel || Item::flintAndSteel != sel->itemClass || !Item::flintAndSteel) {
+-		return this->interactWithPlayer(a2);
++		return Monster::interactWithPlayer(a2);
+ 	}
+ 	if(!this->level->isClient && this->getSwellDir() != 2) {
+ 		float x = a2->posX + 0.5f;
+diff --git a/minecraftpe/impl/entity/Entity.cpp b/minecraftpe/impl/entity/Entity.cpp
+index 9653417..781a103 100644
+--- a/minecraftpe/impl/entity/Entity.cpp
++++ b/minecraftpe/impl/entity/Entity.cpp
+@@ -1188,7 +1188,7 @@ void Entity::setPos(EntityPos* pos) {
+ }
+ void Entity::resetPos(bool_t a2) {
+ 	if(this->level) {
+-		while(this->posY > 0.0) {
++		while(this->posY > 0.0 && this->posY < 130.0) {
+ 			this->setPos(this->posX, this->posY, this->posZ);
+ 			if(this->level->getCubes(this, this->boundingBox, 0)->size() == 0) break;
+ 			this->posY = this->posY + 1.0;
+diff --git a/minecraftpe/impl/entity/LocalPlayer.cpp b/minecraftpe/impl/entity/LocalPlayer.cpp
+index c23ebbb..5e34c46 100644
+--- a/minecraftpe/impl/entity/LocalPlayer.cpp
++++ b/minecraftpe/impl/entity/LocalPlayer.cpp
+@@ -352,12 +352,25 @@ void LocalPlayer::actuallyHurt(int32_t a2) {
+ 	}
+ 	Mob::actuallyHurt(a2);
+ }
++extern bool oldpe_client_is_player_chunk_ready(Minecraft* mc);
++extern void oldpe_unstuck_player_if_embedded(Minecraft* mc);
++
+ void LocalPlayer::aiStep() {
+ 
+ 	--this->flyToggleCounter;
+ 	--this->field_D84;
+ 	--this->field_D88;
+ 	Minecraft* minecraft = this->minecraft;
++	if(this->level && this->level->isClient && !oldpe_client_is_player_chunk_ready(minecraft)) {
++		// Hold player in place until the server streams their current chunk so gravity cannot drop
++		// them below terrain height and bury them when ChunkDataPacket arrives.
++		this->motionX = 0.0f;
++		this->motionY = 0.0f;
++		this->motionZ = 0.0f;
++		this->fallDistance = 0.0f;
++		return;
++	}
++	oldpe_unstuck_player_if_embedded(minecraft);
+ 	IMoveInput* moveInput = this->moveInput;
+ 	Screen* currentScreen = minecraft->currentScreen.get();
+ 	bool jumping = moveInput->jumping;
+diff --git a/minecraftpe/impl/entity/Mob.cpp b/minecraftpe/impl/entity/Mob.cpp
+index 8742819..5ff07b6 100644
+--- a/minecraftpe/impl/entity/Mob.cpp
++++ b/minecraftpe/impl/entity/Mob.cpp
+@@ -34,6 +34,7 @@ Mob::Mob(Level* a2)
+ {
+ 	this->synchedEntityData.define<int8_t>(0, 0);
+ 	this->synchedEntityData.define<int16_t>(1, 300);
++	this->synchedEntityData.define<int8_t>(24, 0);
+ 	this->_init();
+ 	this->health = 10;
+ 	this->field_FC = 1;
+@@ -261,6 +262,12 @@ void Mob::tick() {
+ 	bool_t v29; // r3
+ 	float v30; // s14
+ 
++	if(this->synchedEntityData.getByte(24) > 0) {
++		this->field_112 = 1;
++		if(this->fire > 0) {
++			this->fire = 0;
++		}
++	}
+ 	Entity::tick();
+ 	level = this->level;
+ 	if(!level->isClient) {
+@@ -356,17 +363,23 @@ void Mob::tick() {
+ 		}
+ 	}
+ 
+-	while(this->yaw - this->prevYaw < -180.0) this->prevYaw -= 360.0;
+-	while(this->yaw - this->prevYaw >= 180.0) this->prevYaw += 360.0;
+-
+-	while(this->field_124 - this->field_128 < 180.0) this->field_128 -= 360.0;
+-	while(this->field_124 - this->field_128 >= 180.0) this->field_128 += 360.0;
+-
+-	while(this->pitch - this->prevPitch < -180.0) this->prevPitch -= 360.0;
+-	while(this->pitch - this->prevPitch >= 180.0) this->prevPitch += 360.0;
+-
+-	while(this->headYaw - this->prevHeadYaw < -180.0) this->prevHeadYaw -= 360.0;
+-	while(this->headYaw - this->prevHeadYaw >= 180.0) this->prevHeadYaw += 360.0;
++	auto wrapPrevAngle = [](float cur, float& prev) {
++		if(!(cur == cur) || !(prev == prev)) {
++			prev = 0.0f;
++			return;
++		}
++		float diff = cur - prev;
++		if(diff < -180.0f || diff >= 180.0f) {
++			int32_t guard = 0;
++			while(cur - prev < -180.0f && guard++ < 16) prev -= 360.0f;
++			while(cur - prev >= 180.0f && guard++ < 32) prev += 360.0f;
++			if(cur - prev < -180.0f || cur - prev >= 180.0f) prev = cur;
++		}
++	};
++	wrapPrevAngle(this->yaw, this->prevYaw);
++	wrapPrevAngle(this->field_124, this->field_128);
++	wrapPrevAngle(this->pitch, this->prevPitch);
++	wrapPrevAngle(this->headYaw, this->prevHeadYaw);
+ 	this->updateWalkAnim();
+ 	this->field_B94 = this->field_B94 + v21;
+ }
+@@ -800,6 +813,12 @@ const TextureUVCoordinateSet* Mob::getItemInHandIcon(const ItemInstance* a2, int
+ 	return a2->getIcon(v4, 0);
+ }
+ void Mob::superTick() {
++	if(this->synchedEntityData.getByte(24) > 0) {
++		this->field_112 = 1;
++		if(this->fire > 0) {
++			this->fire = 0;
++		}
++	}
+ 	Entity::tick();
+ }
+ void Mob::heal(int32_t a2) {
+diff --git a/minecraftpe/impl/entity/Player.cpp b/minecraftpe/impl/entity/Player.cpp
+index 93ffa57..9ca0f9b 100644
+--- a/minecraftpe/impl/entity/Player.cpp
++++ b/minecraftpe/impl/entity/Player.cpp
+@@ -599,18 +599,23 @@ void Player::addAdditonalSaveData(CompoundTag* a2) {
+ 	a2->putInt("SpawnZ", this->spawn.z);
+ 	this->abilities.addSaveData(a2);
+ }
++extern bool g_oldpeNetherAtmosphere;
++
+ void Player::die(Entity* a2) {
+ 	Mob::die(a2);
+ 	this->setSize(0.2f, 0.2f);
+ 	this->setPos(this->posX, this->posY, this->posZ);
+ 	this->motionY = 0.1f;
+-	this->inventory->dropAll(this->level->isClient);
+-	for(int v5 = 0; v5 != 4; ++v5) {
+-		ItemInstance* it = &this->armorSlots[v5];
+-		if(!this->level->isClient && ItemInstance::isArmorItem(it)) {
+-			this->drop(it, 1);
++	bool keepNetherItems = (this->level && this->level->isClient && g_oldpeNetherAtmosphere);
++	if(!keepNetherItems) {
++		this->inventory->dropAll(this->level->isClient);
++		for(int v5 = 0; v5 != 4; ++v5) {
++			ItemInstance* it = &this->armorSlots[v5];
++			if(!this->level->isClient && ItemInstance::isArmorItem(it)) {
++				this->drop(it, 1);
++			}
++			it->setNull();
+ 		}
+-		it->setNull();
+ 	}
+ 	if(a2) {
+ 		float v7 = (this->field_14C + this->yaw) * Mth::PI / 180.0f;
+diff --git a/minecraftpe/impl/entity/data/SynchedEntityData.cpp b/minecraftpe/impl/entity/data/SynchedEntityData.cpp
+index f46dc03..6996149 100644
+--- a/minecraftpe/impl/entity/data/SynchedEntityData.cpp
++++ b/minecraftpe/impl/entity/data/SynchedEntityData.cpp
+@@ -12,7 +12,7 @@ void SynchedEntityData::assignValues(std::vector<DataItem*>* a2) {
+ 		if(d != this->data.end()) {
+ 			switch(ptr->typeId) {
+ 				case 0:
+-					if(d->second->typeId && d->second->typeId == 0) {
++					if(d->second && d->second->typeId == 0) {
+ 						if(((DataItem2<int8_t>*)ptr)->value != ((DataItem2<int8_t>*)d->second)->value) {
+ 							((DataItem2<int8_t>*)d->second)->value = ((DataItem2<int8_t>*)ptr)->value;
+ 							d->second->dirty = 1;
+@@ -21,7 +21,7 @@ void SynchedEntityData::assignValues(std::vector<DataItem*>* a2) {
+ 					}
+ 					break;
+ 				case 1:
+-					if(d->second->typeId && d->second->typeId == 1) {
++					if(d->second && d->second->typeId == 1) {
+ 						if(((DataItem2<int16_t>*)ptr)->value != ((DataItem2<int16_t>*)d->second)->value) {
+ 							((DataItem2<int16_t>*)d->second)->value = ((DataItem2<int16_t>*)ptr)->value;
+ 							d->second->dirty = 1;
+@@ -30,7 +30,7 @@ void SynchedEntityData::assignValues(std::vector<DataItem*>* a2) {
+ 					}
+ 					break;
+ 				case 2:
+-					if(d->second->typeId && d->second->typeId == 2) {
++					if(d->second && d->second->typeId == 2) {
+ 						if(((DataItem2<int32_t>*)ptr)->value != ((DataItem2<int32_t>*)d->second)->value) {
+ 							((DataItem2<int32_t>*)d->second)->value = ((DataItem2<int32_t>*)ptr)->value;
+ 							d->second->dirty = 1;
+@@ -39,7 +39,7 @@ void SynchedEntityData::assignValues(std::vector<DataItem*>* a2) {
+ 					}
+ 					break;
+ 				case 3:
+-					if(d->second->typeId && d->second->typeId == 3) {
++					if(d->second && d->second->typeId == 3) {
+ 						if(((DataItem2<float>*)ptr)->value != ((DataItem2<float>*)d->second)->value) {
+ 							((DataItem2<float>*)d->second)->value = ((DataItem2<float>*)ptr)->value;
+ 							d->second->dirty = 1;
+@@ -48,7 +48,7 @@ void SynchedEntityData::assignValues(std::vector<DataItem*>* a2) {
+ 					}
+ 					break;
+ 				case 4:
+-					if(d->second->typeId && d->second->typeId == 4) {
++					if(d->second && d->second->typeId == 4) {
+ 						if(((DataItem2<std::string>*)ptr)->value != ((DataItem2<std::string>*)d->second)->value) {
+ 							((DataItem2<std::string>*)d->second)->value = ((DataItem2<std::string>*)ptr)->value;
+ 							d->second->dirty = 1;
+@@ -57,7 +57,7 @@ void SynchedEntityData::assignValues(std::vector<DataItem*>* a2) {
+ 					}
+ 					break;
+ 				case 5:
+-					if(d->second->typeId && d->second->typeId == 5) {
++					if(d->second && d->second->typeId == 5) {
+ 						if(!(((DataItem2<ItemInstance>*)ptr)->value == ((DataItem2<ItemInstance>*)d->second)->value)) {
+ 							((DataItem2<ItemInstance>*)d->second)->value = ((DataItem2<ItemInstance>*)ptr)->value;
+ 							d->second->dirty = 1;
+@@ -66,7 +66,7 @@ void SynchedEntityData::assignValues(std::vector<DataItem*>* a2) {
+ 					}
+ 					break;
+ 				case 6:
+-					if(d->second->typeId && d->second->typeId == 6) {
++					if(d->second && d->second->typeId == 6) {
+ 						if(!(((DataItem2<Pos>*)ptr)->value == ((DataItem2<Pos>*)d->second)->value)) {
+ 							((DataItem2<Pos>*)d->second)->value = ((DataItem2<Pos>*)ptr)->value;
+ 							d->second->dirty = 1;
+diff --git a/minecraftpe/impl/gui/Gui.cpp b/minecraftpe/impl/gui/Gui.cpp
+index c5d75df..0234f39 100644
+--- a/minecraftpe/impl/gui/Gui.cpp
++++ b/minecraftpe/impl/gui/Gui.cpp
+@@ -559,8 +559,6 @@ void Gui::renderChatMessages(int32_t a2, int32_t a3, uint32_t a4, bool_t a5, str
+ 					int v21 = (int)((v20 * v20) * 255);
+ 					if(v21 > 0) {
+ 						if(v7 <= 10) {
+-							++v16;
+-							this->fill(2, (float)(9 * v16 + 18) - 1.0, (float)this->field_18 + 2.0, (float)(9 * v16 + 18) + 8.0, v21 >> 1 << 24);
+ 							Color4* v22;
+ 							if(str->message[0] == '/') {
+ 								v22 = &Color4::GREY;
+@@ -568,7 +566,57 @@ void Gui::renderChatMessages(int32_t a2, int32_t a3, uint32_t a4, bool_t a5, str
+ 								v22 = &Color4::WHITE;
+ 							}
+ 							Color4 v27(v22->r, v22->g, v22->b, 0);
+-							a6->drawShadow(str->fullMessage, 2.0, (float)(9 * v16 + 18), v27.toARGB() + (v21 << 24));
++							int32_t maxChatW = a2 - 8;
++							if(maxChatW < 100) maxChatW = 100;
++							// Wrap long UTF-8 / CJK chat lines cleanly so messages never clip off-screen
++							std::vector<std::string> wrapped;
++							const std::string& full = str->fullMessage;
++							bool_t hasUni = a6->containsUnicodeChar(full);
++							std::string cur;
++							int32_t curW = 0;
++							size_t idx = 0;
++							while(idx < full.size()) {
++								unsigned char c0 = (unsigned char)full[idx];
++								size_t step = 1;
++								int32_t cp = c0;
++								if(c0 >= 0xF0 && idx + 3 < full.size()) {
++									step = 4;
++									cp = ((c0 & 0x07) << 18) | (((unsigned char)full[idx+1] & 0x3F) << 12) | (((unsigned char)full[idx+2] & 0x3F) << 6) | ((unsigned char)full[idx+3] & 0x3F);
++								} else if(c0 >= 0xE0 && idx + 2 < full.size()) {
++									step = 3;
++									cp = ((c0 & 0x0F) << 12) | (((unsigned char)full[idx+1] & 0x3F) << 6) | ((unsigned char)full[idx+2] & 0x3F);
++								} else if(c0 >= 0xC0 && idx + 1 < full.size()) {
++									step = 2;
++									cp = ((c0 & 0x1F) << 6) | ((unsigned char)full[idx+1] & 0x3F);
++								}
++								if(cp == '\n') {
++									wrapped.push_back(cur);
++									cur.clear();
++									curW = 0;
++									idx += step;
++									continue;
++								}
++								int32_t cw = a6->charWidth(cp, hasUni);
++								if(!cur.empty() && curW + cw > maxChatW) {
++									wrapped.push_back(cur);
++									cur.clear();
++									curW = 0;
++								}
++								cur.append(full, idx, step);
++								curW += cw;
++								idx += step;
++							}
++							if(!cur.empty() || wrapped.empty()) {
++								wrapped.push_back(cur);
++							}
++							for(size_t li = 0; li < wrapped.size(); ++li) {
++								++v16;
++								float lineY = (float)(9 * v16 + 18);
++#ifndef OLDPE_VR
++								this->fill(2.0f, lineY - 1.0f, (float)this->field_18 + 2.0f, lineY + 8.0f, v21 >> 1 << 24);
++#endif
++								a6->drawShadow(wrapped[li], 2.0f, lineY, v27.toARGB() + (v21 << 24));
++							}
+ 						} else {
+ 							--v7;
+ 						}
+diff --git a/minecraftpe/impl/gui/elements/TextBox.cpp b/minecraftpe/impl/gui/elements/TextBox.cpp
+index b943569..8f3f67d 100644
+--- a/minecraftpe/impl/gui/elements/TextBox.cpp
++++ b/minecraftpe/impl/gui/elements/TextBox.cpp
+@@ -17,8 +17,8 @@ TextBox::TextBox(Minecraft* a2, const Options::Option* a3, const std::string& a4
+ 	this->doneButton = new Touch::TButton(1, 0, 0, "Done", 0);
+ 	this->doneButton->posX = a2->currentScreen->width - this->doneButton->width;
+ 	this->field_44 = 16;
+-	this->validChars = "/\n\r\t";
+-	this->field_4C = 15;
++	this->validChars = 0;
++	this->field_4C = 0;
+ 	this->height = 18;
+ 	this->doneButton->init(a2);
+ }
+@@ -152,6 +152,7 @@ void TextBox::keyPressed(Minecraft* a2, int32_t a3) {
+ 			}
+ 		} else if(a3 == 13) {
+ 			this->loseFocus(a2);
++			this->updateText(a2);
+ 		}
+ 	}
+ }
+@@ -197,7 +198,7 @@ void TextBox::setTextboxText(const std::string& a2) {
+ }
+ void TextBox::setFocus(Minecraft* a2) {
+ 	if(!this->field_40) {
+-		a2->platform()->showKeyboard(this->text, this->field_44, this->validChars != 0);
++		a2->platform()->showKeyboard(this->text, this->field_44, this->validChars == TextBox::numberChars);
+ 		this->field_40 = 1;
+ 	}
+ }
+diff --git a/minecraftpe/impl/gui/screens/ArmorScreen.cpp b/minecraftpe/impl/gui/screens/ArmorScreen.cpp
+index 86ef69f..32ad502 100644
+--- a/minecraftpe/impl/gui/screens/ArmorScreen.cpp
++++ b/minecraftpe/impl/gui/screens/ArmorScreen.cpp
+@@ -69,8 +69,11 @@ void ArmorScreen::drawSlotItemAt(Tesselator& a2, int32_t a3, const ItemInstance*
+ 		ItemRenderer::renderGuiItemDecorations(a4, v6 + 2.0, v10 + 3.0);
+ 		glEnable(0xDE1u);
+ 	} else {
++		// items-opaque.png empty_armor_slot_* icons: helmet(48,80), chestplate(32,80), leggings(64,80), boots(16,80)
++		static const int32_t kEmptyArmorU[4] = {48, 32, 64, 16};
++		int32_t u = (a3 >= 0 && a3 < 4) ? kEmptyArmorU[a3] : 48;
+ 		this->minecraft->texturesPtr->loadAndBindTexture("items-opaque.png");
+-		this->blit(a5 + 2, a6, 240, 16 * a3, 16, 16, 16, 16);
++		this->blit(a5 + 2, a6, u, 80, 16, 16, 16, 16);
+ 	}
+ }
+ void ArmorScreen::handleRenderPane(Touch::InventoryPane* a2, Tesselator& a3, int32_t a4, int32_t a5, float a6) {
+@@ -303,6 +306,15 @@ void ArmorScreen::tick() {
+ bool_t ArmorScreen::renderGameBehind() {
+ 	return 0;
+ }
++void ArmorScreen::onInternetUpdate() {
++	if(this->inventoryPane) {
++		this->updateItems();
++		this->setupInventoryPane();
++		this->performUpdate = 0;
++	} else {
++		this->performUpdate = 1;
++	}
++}
+ 
+ void ArmorScreen::buttonClicked(Button* a2) {
+ 	if(a2 == &this->backButton) {
+diff --git a/minecraftpe/impl/gui/screens/ChestScreen.cpp b/minecraftpe/impl/gui/screens/ChestScreen.cpp
+index db43f3c..b2f2d1f 100644
+--- a/minecraftpe/impl/gui/screens/ChestScreen.cpp
++++ b/minecraftpe/impl/gui/screens/ChestScreen.cpp
+@@ -325,7 +325,8 @@ bool_t ChestScreen::renderGameBehind() {
+ 	return 0;
+ }
+ void ChestScreen::onInternetUpdate() {
+-	this->field_13C->refreshItems();
++	if(this->field_138) this->field_138->refreshItems();
++	if(this->field_13C) this->field_13C->refreshItems();
+ }
+ void ChestScreen::buttonClicked(Button* a2) {
+ 	if(&this->field_60 == a2) {
+diff --git a/minecraftpe/impl/gui/screens/CreativeInventoryScreen.cpp b/minecraftpe/impl/gui/screens/CreativeInventoryScreen.cpp
+index 2dc2a40..bdc8178 100644
+--- a/minecraftpe/impl/gui/screens/CreativeInventoryScreen.cpp
++++ b/minecraftpe/impl/gui/screens/CreativeInventoryScreen.cpp
+@@ -71,7 +71,8 @@ ItemInstance CreativeInventoryScreen::getItemFromType(int32_t a3) {
+ }
+ void CreativeInventoryScreen::populateFilteredItems() {
+ 	for(auto&& it: CreativeInventoryScreen::items) {
+-		int32_t f54 = it.tileClass ? it.tileClass->creativeTabIndex : it.itemClass->creativeTabIndex;
++		int32_t f54 = it.tileClass ? it.tileClass->creativeTabIndex : (it.itemClass ? it.itemClass->creativeTabIndex : 1);
++		if(f54 < 1 || f54 > 4) f54 = 1;
+ 		CreativeInventoryScreen::filteredItems[f54-1].push_back(it);
+ 	}
+ }
+@@ -110,6 +111,7 @@ void CreativeInventoryScreen::populateItems() {
+ 	}
+ 	CreativeInventoryScreen::populateItem(Tile::netherBrick, 1, 0);
+ 	CreativeInventoryScreen::populateItem(Tile::netherrack, 1, 0);
++	if(Tile::tiles[88]) CreativeInventoryScreen::populateItem(Tile::tiles[88], 1, 0);
+ 	CreativeInventoryScreen::populateItem(Tile::unbreakable, 1, 0);
+ 	CreativeInventoryScreen::populateItem(Tile::stairs_stone, 1, 0);
+ 	CreativeInventoryScreen::populateItem(Tile::stairs_wood, 1, 0);
+@@ -151,6 +153,14 @@ void CreativeInventoryScreen::populateItems() {
+ 	CreativeInventoryScreen::populateItem(Tile::glass, 1, 0);
+ 	CreativeInventoryScreen::populateItem(Tile::lightGem, 1, 0);
+ 	CreativeInventoryScreen::populateItem(Tile::netherReactor, 1, 0);
++	if(Tile::tiles[52]) {
++		CreativeInventoryScreen::populateItem(Tile::tiles[52], 1, 0);
++		CreativeInventoryScreen::populateItem(Tile::tiles[52], 1, 1);
++		CreativeInventoryScreen::populateItem(Tile::tiles[52], 1, 2);
++		CreativeInventoryScreen::populateItem(Tile::tiles[52], 1, 3);
++		CreativeInventoryScreen::populateItem(Tile::tiles[52], 1, 4);
++		CreativeInventoryScreen::populateItem(Tile::tiles[52], 1, 5);
++	}
+ 	CreativeInventoryScreen::populateItem(Tile::ladder, 1, 0);
+ 	CreativeInventoryScreen::populateItem(Tile::sponge, 1, 0);
+ 	CreativeInventoryScreen::populateItem(Tile::torch, 1, 0);
+@@ -179,6 +189,7 @@ void CreativeInventoryScreen::populateItems() {
+ 	CreativeInventoryScreen::populateItem(Tile::melon, 1, 0);
+ 	CreativeInventoryScreen::populateItem(Tile::pumpkin, 1, 0);
+ 	CreativeInventoryScreen::populateItem(Tile::litPumpkin, 1, 0);
++	if(Tile::tiles[84]) CreativeInventoryScreen::populateItem(Tile::tiles[84], 1, 0);
+ 	CreativeInventoryScreen::populateItem(Tile::web, 1, 0);
+ 	CreativeInventoryScreen::populateItem(Tile::hayBlock, 1, 0);
+ 	CreativeInventoryScreen::populateItem(Item::reeds, 1, 0);
+@@ -222,6 +233,14 @@ void CreativeInventoryScreen::populateItems() {
+ 	for(int i: {0, 8, 7, 0xF, 0xC, 0xE, 1, 4, 5, 0xD, 9, 3, 0xB, 0xA, 2, 6}) {
+ 		CreativeInventoryScreen::populateItem(Item::dye_powder, 1, i);
+ 	}
++	if(Item::items[322]) {
++		CreativeInventoryScreen::populateItem(Item::items[322], 1, 0);
++	}
++	for(int id = 460; id <= 471; ++id) {
++		if(Item::items[id]) {
++			CreativeInventoryScreen::populateItem(Item::items[id], 1, 0);
++		}
++	}
+ 	CreativeInventoryScreen::populateFilteredItems();
+ }
+ 
+diff --git a/minecraftpe/impl/gui/screens/FurnaceScreen.cpp b/minecraftpe/impl/gui/screens/FurnaceScreen.cpp
+index 2a39bf2..ecd587d 100644
+--- a/minecraftpe/impl/gui/screens/FurnaceScreen.cpp
++++ b/minecraftpe/impl/gui/screens/FurnaceScreen.cpp
+@@ -97,7 +97,7 @@ bool_t FurnaceScreen::handleAddItem(int32_t a2, const ItemInstance* a3) {
+ 	ItemInstance* v6 = this->tileEntity->getItem(a2);
+ 	int32_t esc = this->minecraft->player->inventory->getEmptySlotsCount();
+ 	Item* itemClass;
+-	if(v6 && (itemClass = a3->itemClass, itemClass == v6->itemClass) && itemClass) {
++	if(v6 && (itemClass = a3->itemClass, itemClass == v6->itemClass) && itemClass && v6->getAuxValue() == a3->getAuxValue()) {
+ 		int32_t v12 = v6->getMaxStackSize() - v6->count;
+ 		if(v12 <= 0) {
+ 			return 0;
+@@ -303,6 +303,7 @@ void FurnaceScreen::updateResult(const ItemInstance* a2) {
+ }
+ 
+ FurnaceScreen::~FurnaceScreen() {
++	this->clearItems();
+ 	if(this->field_1B8) delete this->field_1B8;
+ 	if(this->field_208) delete this->field_208;
+ 	if(this->field_20C) delete this->field_20C;
+@@ -317,6 +318,8 @@ void FurnaceScreen::render(int32_t a2, int32_t a3, float a4) {
+ 	this->updateResult(this->tileEntity->getItem(0));
+ 	this->field_208->draw(Tesselator::instance, 0, 0);
+ 	Screen::render(a2, a3, a4);
++	_D67AD15C = -1;
++	_D67AD160 = -1;
+ 	glDepthMask(0);
+ 	this->handleRenderPane(this->field_1B8, Tesselator::instance, a2, a3, a4);
+ 	glDepthMask(1u);
+@@ -444,6 +447,15 @@ void FurnaceScreen::tick() {
+ bool_t FurnaceScreen::renderGameBehind() {
+ 	return 0;
+ }
++void FurnaceScreen::onInternetUpdate() {
++	if(this->field_1B8) {
++		this->recheckRecipes();
++		this->setupInventoryPane();
++		this->field_1FC = 0;
++	} else {
++		this->field_1FC = 1;
++	}
++}
+ void FurnaceScreen::buttonClicked(Button* a2) {
+ 	int32_t buttonID;		  // r5
+ 	int32_t v4;				  // r6
+@@ -483,16 +495,19 @@ bool_t FurnaceScreen::addItem(const Touch::InventoryPane* a2, int32_t a3) {
+ 	}
+ 	this->field_1FC = v11;
+ 	if(v11) {
+-		if(this->player->inventory->getItem(this->field_1E4[a3])) {
+-			for(int32_t i = 0; i < this->field_1E4.size(); ++i) {
+-				if(!this->player->inventory->getItem(i)) {
+-					a3 = i;
++		int32_t clearIdx = a3;
++		if(clearIdx >= 0 && clearIdx < (int32_t)this->field_1E4.size() && this->player->inventory->getItem(this->field_1E4[clearIdx])) {
++			clearIdx = -1;
++			for(int32_t i = 0; i < (int32_t)this->field_1E4.size(); ++i) {
++				if(!this->player->inventory->getItem(this->field_1E4[i])) {
++					clearIdx = i;
+ 					break;
+ 				}
+-				++a3;
+ 			}
+ 		}
+-		this->field_1F0[a3] = 0;
++		if(clearIdx >= 0 && clearIdx < (int32_t)this->field_1F0.size()) {
++			this->field_1F0[clearIdx] = 0;
++		}
+ 	}
+ 	return 1;
+ }
+diff --git a/minecraftpe/impl/gui/screens/PaneCraftingScreen.cpp b/minecraftpe/impl/gui/screens/PaneCraftingScreen.cpp
+index 114dbcd..aa78583 100644
+--- a/minecraftpe/impl/gui/screens/PaneCraftingScreen.cpp
++++ b/minecraftpe/impl/gui/screens/PaneCraftingScreen.cpp
+@@ -387,7 +387,7 @@ void PaneCraftingScreen::setupPositions() {
+ 	this->buttonClicked(this->field_54[v16]);
+ }
+ bool_t PaneCraftingScreen::handleBackEvent(bool_t a2) {
+-	if(a2) {
++	if(!a2) {
+ 		this->closeScreen();
+ 	}
+ 	return 1;
+diff --git a/minecraftpe/impl/gui/screens/Touch_IngameBlockSelectionScreen.cpp b/minecraftpe/impl/gui/screens/Touch_IngameBlockSelectionScreen.cpp
+index ce94869..e0f8b46 100644
+--- a/minecraftpe/impl/gui/screens/Touch_IngameBlockSelectionScreen.cpp
++++ b/minecraftpe/impl/gui/screens/Touch_IngameBlockSelectionScreen.cpp
+@@ -198,3 +198,6 @@ std::vector<const ItemInstance*> Touch::IngameBlockSelectionScreen::getItems(con
+ 	}
+ 	return a1;
+ }
++void Touch::IngameBlockSelectionScreen::onInternetUpdate() {
++	if(this->field_60) this->field_60->refreshItems();
++}
+diff --git a/minecraftpe/impl/inventory/FillingContainer.cpp b/minecraftpe/impl/inventory/FillingContainer.cpp
+index f481bc1..8f1d0b1 100644
+--- a/minecraftpe/impl/inventory/FillingContainer.cpp
++++ b/minecraftpe/impl/inventory/FillingContainer.cpp
+@@ -91,13 +91,23 @@ void FillingContainer::clearInventory(int32_t a2) {
+ }
+ void FillingContainer::clearSlot(int32_t a2) {
+ 	if(a2 >= 0) {
+-		if(a2 >= this->getLinkedSlotsCount()) {
++		int32_t linkedCnt = this->getLinkedSlotsCount();
++		if(a2 >= linkedCnt) {
+ 			this->release(a2);
++			if(!this->field_20) {
++				for(int32_t i = 0; i < linkedCnt; ++i) {
++					if(this->linkedSlots[i].field_0 == a2) {
++						this->linkedSlots[i].field_0 = -1;
++					}
++				}
++			}
+ 		} else {
+-			this->release(this->linkedSlots[a2].field_0);
++			int32_t target = this->linkedSlots[a2].field_0;
++			if(target >= linkedCnt) {
++				this->release(target);
++			}
+ 			this->linkedSlots[a2].field_0 = -1;
+ 		}
+-		this->compressLinkedSlotList(a2);
+ 	}
+ }
+ void FillingContainer::compressLinkedSlotList(int32_t a2) {
+@@ -173,7 +183,13 @@ void FillingContainer::dropSlot(int32_t a2, bool_t a3, bool_t a4) {
+ 						}
+ 						this->items[v4]->count = 0;
+ 						this->release(v4);
+-						this->compressLinkedSlotList(v4);
++						if(!this->field_20) {
++							for(int32_t i = 0; i < this->getLinkedSlotsCount(); ++i) {
++								if(this->linkedSlots[i].field_0 == v4) {
++									this->linkedSlots[i].field_0 = -1;
++								}
++							}
++						}
+ 					}
+ 				}
+ 			}
+@@ -300,7 +316,7 @@ int32_t FillingContainer::getSlotWithRemainingSpace(const ItemInstance& a2) {
+ 	int32_t v9;		  // r8
+ 	int32_t aux;	  // r6
+ 
+-	for(i = 0; i < this->getContainerSize(); ++i) {
++	for(i = this->getLinkedSlotsCount(); i < this->getContainerSize(); ++i) {
+ 		v5 = (ItemInstance*)this->getItem(i);
+ 		v6 = v5;
+ 		if(v5) {
+diff --git a/minecraftpe/impl/item/BucketItem.cpp b/minecraftpe/impl/item/BucketItem.cpp
+index 44bce0a..beb5a18 100644
+--- a/minecraftpe/impl/item/BucketItem.cpp
++++ b/minecraftpe/impl/item/BucketItem.cpp
+@@ -16,6 +16,8 @@ BucketItem::BucketItem(int32_t id)
+ 	this->setStackedByData(1);
+ 	this->setMaxDamage(0);
+ }
++extern bool g_oldpeNetherAtmosphere;
++
+ bool_t BucketItem::emptyBucket(Level* level, int32_t type, int32_t x, int32_t y, int32_t z){
+ 	if(type <= 0) {
+ 		return 0;
+@@ -27,6 +29,10 @@ bool_t BucketItem::emptyBucket(Level* level, int32_t type, int32_t x, int32_t y,
+ 			return 0;
+ 		}
+ 	}
++	if(g_oldpeNetherAtmosphere && type == Tile::water->blockID) {
++		level->levelEvent(0, 1004, x, y, z, 0);
++		return 1;
++	}
+ 	level->setTileAndData(x, y, z, type, 0, 3);
+ 	if(type == Tile::water->blockID && (v10 == Tile::fire->blockID || v10 == Tile::lava->blockID || v10 == Tile::calmLava->blockID)) {
+ 		level->playSound(x + 0.5f, y + 0.5f, z + 0.5f, "random.fizz", 0.5f, (level->random.nextFloat() - level->random.nextFloat()) * 0.8f + 2.6f);
+diff --git a/minecraftpe/impl/item/Item.cpp b/minecraftpe/impl/item/Item.cpp
+index 6d695ff..6124aa8 100644
+--- a/minecraftpe/impl/item/Item.cpp
++++ b/minecraftpe/impl/item/Item.cpp
+@@ -309,6 +309,7 @@ Item::Item(int32_t id) {
+ 	this->field_40 = 0;
+ 	this->iconUV.minX = this->iconUV.minY = this->iconUV.maxX = this->iconUV.maxY = 0;
+ 	this->itemID = id + 256;
++	this->creativeTabIndex = 1;
+ 	this->field_38 = -1;
+ 	this->descriptionID = "";
+ 	if(Item::items[id + 256]) {
+diff --git a/minecraftpe/impl/level/Level.cpp b/minecraftpe/impl/level/Level.cpp
+index a59c659..395e123 100644
+--- a/minecraftpe/impl/level/Level.cpp
++++ b/minecraftpe/impl/level/Level.cpp
+@@ -710,13 +710,35 @@ struct ChunkSource* Level::getChunkSource() {
+ 	return this->chunkSource;
+ }
+ 
++extern float oldpe_weather_get_rain_level(float partialTick);
++extern float oldpe_weather_get_thunder_level(float partialTick);
++extern float oldpe_weather_get_lightning_flash(float partialTick);
++
+ Color4 Level::getCloudColor(float f) {
+ 	float v5 = Mth::cos((this->getTimeOfDay(f) * Mth::PI) * 2);
+ 	float v6 = v5*2 + 0.5f;
+ 	if(v6 < 0) v6 = 0;
+ 	if(v6 > 1) v6 = 1;
+-	float v7 = (v6 * 0.9f) + 0.1f;
+-	return Color4(v7, v7, (v6 * 0.85f) + 0.15f, 0);
++	float r = (v6 * 0.9f) + 0.1f;
++	float g = (v6 * 0.9f) + 0.1f;
++	float b = (v6 * 0.85f) + 0.15f;
++	float rain = oldpe_weather_get_rain_level(f);
++	if(rain > 0.0f) {
++		float gray = (r * 0.30f + g * 0.59f + b * 0.11f) * 0.6f;
++		float inv = 1.0f - rain * 0.95f;
++		r = r * inv + gray * (1.0f - inv);
++		g = g * inv + gray * (1.0f - inv);
++		b = b * inv + gray * (1.0f - inv);
++	}
++	float thunder = oldpe_weather_get_thunder_level(f);
++	if(thunder > 0.0f) {
++		float gray = (r * 0.30f + g * 0.59f + b * 0.11f) * 0.2f;
++		float inv = 1.0f - thunder * 0.95f;
++		r = r * inv + gray * (1.0f - inv);
++		g = g * inv + gray * (1.0f - inv);
++		b = b * inv + gray * (1.0f - inv);
++	}
++	return Color4(r, g, b, 0);
+ }
+ std::vector<AABB>* Level::getCubes(const struct Entity* a2, const AABB& a3, float* a4) {
+ 	int32_t xx;	  // r8
+@@ -796,7 +818,7 @@ std::vector<struct Entity*>* Level::getEntities(struct Entity* a2, const AABB& a
+ 	int maxZ = Mth::floor((a3.maxZ + 2) / 16);
+ 	for(int x = minX; x <= maxX; ++x) {
+ 		for(int z = minZ; z <= maxZ; ++z) {
+-			if(this->hasChunk(minX, z)) {
++			if(this->hasChunk(x, z)) {
+ 				LevelChunk* chunk = this->getChunk(x, z);
+ 				chunk->getEntities(a2, a3, this->entVec);
+ 			}
+@@ -809,7 +831,7 @@ int32_t Level::getEntitiesOfClass(int32_t a2, const AABB& a3, std::vector<struct
+ 	int maxX = Mth::floor((a3.maxX + 2.0f) * 0.0625f);
+ 	int minZ = Mth::floor((a3.minZ - 2.0f) * 0.0625f);
+ 	int maxZ = Mth::floor((a3.maxZ + 2.0f) * 0.0625f);
+-	int v16 = -a4.size();
++	int32_t oldCount = (int32_t)a4.size();
+ 	for(int x = minX; x <= maxX; ++x){
+ 		for(int z = minZ; z <= maxZ; ++z) {
+ 			if(this->hasChunk(x, z)) {
+@@ -818,14 +840,14 @@ int32_t Level::getEntitiesOfClass(int32_t a2, const AABB& a3, std::vector<struct
+ 			}
+ 		}
+ 	}
+-	return a4.size() - v16;
++	return (int32_t)a4.size() - oldCount;
+ }
+ int32_t Level::getEntitiesOfType(int32_t type, const AABB& aabb, std::vector<struct Entity*>& res) {
+ 	int minX = Mth::floor((aabb.minX - 2.0f) * 0.0625f);
+ 	int maxX = Mth::floor((aabb.maxX + 2.0f) * 0.0625f);
+ 	int minZ = Mth::floor((aabb.minZ - 2.0f) * 0.0625f);
+ 	int maxZ = Mth::floor((aabb.maxZ + 2.0f) * 0.0625f);
+-	int oldsize = -res.size();
++	int32_t oldsize = (int32_t)res.size();
+ 	for(int x = minX; x <= maxX; ++x) {
+ 		for(int z = minZ; z <= maxZ; ++z) {
+ 			if(this->hasChunk(x, z)) {
+@@ -834,7 +856,7 @@ int32_t Level::getEntitiesOfType(int32_t type, const AABB& aabb, std::vector<str
+ 			}
+ 		}
+ 	}
+-	return res.size() - oldsize;
++	return (int32_t)res.size() - oldsize;
+ }
+ struct Entity* Level::getEntity(int32_t a2) {
+ 	auto&& e = this->eid2entity.find(a2);
+@@ -1026,7 +1048,13 @@ int32_t Level::getSignal(int32_t x, int32_t y, int32_t z, int32_t side) {
+ Color4 Level::getSkyColor(struct Entity* a3, float a4) {
+ 	return this->getSkyColor(Mth::floor(a3->posX), Mth::floor(a3->posZ), a4);
+ }
++extern bool g_oldpeNetherAtmosphere;
++
+ Color4 Level::getSkyColor(int32_t a3, int32_t a4, float a5) {
++	if(g_oldpeNetherAtmosphere) {
++		// Constant dark-red crimson Nether sky (never darkens to night)
++		return Color4(0.42f, 0.09f, 0.07f, 1.0f);
++	}
+ 	float timeOfDay; // r0
+ 	float v10;		 // r0
+ 	float v11;		 // s16
+@@ -1047,12 +1075,38 @@ Color4 Level::getSkyColor(int32_t a3, int32_t a4, float a5) {
+ 	v12 = this->getBiome(a3, a4);
+ 	v14 = v12->getTemperature();
+ 	Color4 v18 = v12->getSkyColor(v14);
+-	b = v18.b;
++	b = v18.b * v11;
+ 	v16 = v11 * v18.g;
+-	r = v18.r;
+-	return Color4(r * v11, v16, v11 * b, 1);
++	r = v18.r * v11;
++	float rain = oldpe_weather_get_rain_level(a5);
++	if(rain > 0.0f) {
++		float gray = (r * 0.30f + v16 * 0.59f + b * 0.11f) * 0.6f;
++		float inv = 1.0f - rain * 0.75f;
++		r = r * inv + gray * (1.0f - inv);
++		v16 = v16 * inv + gray * (1.0f - inv);
++		b = b * inv + gray * (1.0f - inv);
++	}
++	float thunder = oldpe_weather_get_thunder_level(a5);
++	if(thunder > 0.0f) {
++		float gray = (r * 0.30f + v16 * 0.59f + b * 0.11f) * 0.2f;
++		float inv = 1.0f - thunder * 0.75f;
++		r = r * inv + gray * (1.0f - inv);
++		v16 = v16 * inv + gray * (1.0f - inv);
++		b = b * inv + gray * (1.0f - inv);
++	}
++	float flash = oldpe_weather_get_lightning_flash(a5);
++	if(flash > 0.0f) {
++		float f = flash * 0.65f;
++		r = r * (1.0f - f) + 0.85f * f;
++		v16 = v16 * (1.0f - f) + 0.88f * f;
++		b = b * (1.0f - f) + 1.0f * f;
++	}
++	return Color4(r, v16, b, 1);
+ }
+ int32_t Level::getSkyDarken(float a2) {
++	if(g_oldpeNetherAtmosphere) {
++		return 0; // Always full daytime brightness in Nether
++	}
+ 	float timeOfDay; // r0
+ 	float v3;		 // r0
+ 	float v4;		 // s15
+@@ -1065,9 +1119,20 @@ int32_t Level::getSkyDarken(float a2) {
+ 	} else if(v4 > 0.8) {
+ 		v4 = 0.8;
+ 	}
++	float rain = oldpe_weather_get_rain_level(a2);
++	float thunder = oldpe_weather_get_thunder_level(a2);
++	if(rain > 0.0f || thunder > 0.0f) {
++		float skyBright = (1.0f - v4) * (1.0f - rain * 0.3125f) * (1.0f - thunder * 0.3125f);
++		v4 = 1.0f - skyBright;
++		if(v4 < 0.0f) v4 = 0.0f;
++		else if(v4 > 0.8f) v4 = 0.8f;
++	}
+ 	return (int32_t)(float)(v4 * 11.0);
+ }
+ float Level::getStarBrightness(float a2) {
++	if(g_oldpeNetherAtmosphere) {
++		return 0.0f;
++	}
+ 	float timeOfDay; // r0
+ 	float v3;		 // r0
+ 	float v4;		 // s15
+@@ -1080,7 +1145,8 @@ float Level::getStarBrightness(float a2) {
+ 	} else if(v4 > 1.0) {
+ 		v4 = 1.0;
+ 	}
+-	return (float)(v4 * v4) * 0.5;
++	float rain = oldpe_weather_get_rain_level(a2);
++	return (float)(v4 * v4) * 0.5f * (1.0f - rain);
+ }
+ float Level::getSunAngle(float a2) {
+ 	return (this->getTimeOfDay(a2) * Mth::PI) * 2;
+@@ -1255,7 +1321,7 @@ int32_t Level::getTopSolidBlock(int32_t x, int32_t z) {
+ int32_t Level::getTopTile(int32_t x, int32_t z) {
+ 	int32_t y; // r5
+ 
+-	for(y = 63; !this->isEmptyTile(x, y + 1, z); ++y) {
++	for(y = 63; y < 127 && !this->isEmptyTile(x, y + 1, z); ++y) {
+ 		;
+ 	}
+ 	return this->getTile(x, y, z);
+@@ -1263,7 +1329,7 @@ int32_t Level::getTopTile(int32_t x, int32_t z) {
+ int32_t Level::getTopTileY(int32_t x, int32_t z) {
+ 	int32_t y; // r4
+ 
+-	for(y = 63; !this->isEmptyTile(x, y + 1, z); ++y) {
++	for(y = 63; y < 127 && !this->isEmptyTile(x, y + 1, z); ++y) {
+ 		;
+ 	}
+ 	return y;
+@@ -1826,7 +1892,11 @@ void Level::tickEntities() {
+ 			if(this->hasChunk(v37->posX >> 4, v37->posZ >> 4)) {
+ 				LevelChunk* v39 = this->getChunk(v37->posX >> 4, v37->posZ >> 4);
+ 				if(v39) {
+-					v39->removeTileEntity(v37->posX & 0xf, v37->posY, v37->posZ & 0xf);
++					TilePos tp{v37->posX & 0xf, v37->posY, v37->posZ & 0xf};
++					auto it = v39->tileEntities.find(tp);
++					if(it != v39->tileEntities.end() && it->second == v37) {
++						v39->removeTileEntity(v37->posX & 0xf, v37->posY, v37->posZ & 0xf);
++					}
+ 				}
+ 			}
+ 			delete v37;
+@@ -1921,7 +1991,7 @@ LABEL_8:
+ 			return;
+ 		}
+ 
+-		int v14 = (maxX - a3) / 2;
++		int v14 = (maxX + a3) / 2;
+ 		LevelChunk* chunk;
+ 		if(!this->hasChunkAt(v14, 64, (maxZ + minZ) / 2) || (chunk = this->getChunkAt(v14, (maxZ + minZ) / 2), chunk->isEmpty())) {
+ 			v13 = _D6E4DF94 - 1;
+@@ -2012,6 +2082,11 @@ void Level::updateSkyDarken() {
+ 	}
+ }
+ void Level::validateSpawn() {
++	// On multiplayer clients, the server owns respawn/spawn validation.
++	// Running getTopTile() on Nether chunks (all air at y>=63) or unloaded chunks would spin forever.
++	if(this->isClient) {
++		return;
++	}
+ 	int32_t xSpawn; // r5
+ 	int32_t zSpawn; // r4
+ 	int8_t xx;		// r10
+@@ -2021,7 +2096,8 @@ void Level::validateSpawn() {
+ 	}
+ 	xSpawn = this->levelData.getXSpawn();
+ 	zSpawn = this->levelData.getZSpawn();
+-	while(!this->getTopTile(xSpawn, zSpawn) || this->getTopTile(xSpawn, zSpawn) == Tile::invisible_bedrock->blockID) {
++	int32_t tries = 0;
++	while(tries++ < 256 && (!this->getTopTile(xSpawn, zSpawn) || this->getTopTile(xSpawn, zSpawn) == Tile::invisible_bedrock->blockID)) {
+ 		xx = this->random.genrand_int32();
+ 		xSpawn += (xx & 7) - (this->random.genrand_int32() & 7);
+ 		zz = this->random.genrand_int32();
+diff --git a/minecraftpe/impl/level/chunk/LevelChunk.cpp b/minecraftpe/impl/level/chunk/LevelChunk.cpp
+index e0d747b..5b87623 100644
+--- a/minecraftpe/impl/level/chunk/LevelChunk.cpp
++++ b/minecraftpe/impl/level/chunk/LevelChunk.cpp
+@@ -628,15 +628,17 @@ bool_t LevelChunk::hasTileEntityAt(int32_t x, int32_t y, int32_t z) {
+ struct TileEntity* LevelChunk::getTileEntity(int32_t x, int32_t y, int32_t z) {
+ 	TilePos xyz{x, y, z};
+ 	auto te = this->tileEntities.find(xyz);
+-	TileEntity* tent;
++	TileEntity* tent = 0;
+ 	if(te != this->tileEntities.end()) {
+-		tent = te->second;
+-	} else {
+-		int32_t tile = this->getTile(x, y, z);
+-		if(tile <= 0 || !Tile::isEntityTile[tile]) return 0;
+-		tent = ((EntityTile*)Tile::tiles[tile])->newTileEntity();
+-		this->level->setTileEntity(this->chunkXworld + x, y, z + this->chunkZworld, tent);
++		if(te->second && !te->second->isRemoved()) {
++			return te->second;
++		}
++		this->tileEntities.erase(te);
+ 	}
++	int32_t tile = this->getTile(x, y, z);
++	if(tile <= 0 || !Tile::isEntityTile[tile]) return 0;
++	tent = ((EntityTile*)Tile::tiles[tile])->newTileEntity();
++	this->level->setTileEntity(this->chunkXworld + x, y, z + this->chunkZworld, tent);
+ 	if(tent && tent->isRemoved()) return 0;
+ 	return tent;
+ }
+@@ -646,7 +648,7 @@ void LevelChunk::setTileEntity(int32_t x, int32_t y, int32_t z, struct TileEntit
+ 	if(t) {
+ 		if(Tile::isEntityTile[t]) {
+ 			tile->clearRemoved();
+-			this->tileEntities.insert(std::pair<TilePos, TileEntity*>(TilePos(x, y, z), tile));
++			this->tileEntities[TilePos(x, y, z)] = tile;
+ 		}
+ 	}
+ }
+diff --git a/minecraftpe/impl/level/dimension/Dimension.cpp b/minecraftpe/impl/level/dimension/Dimension.cpp
+index 9ec03bb..927e6e2 100644
+--- a/minecraftpe/impl/level/dimension/Dimension.cpp
++++ b/minecraftpe/impl/level/dimension/Dimension.cpp
+@@ -24,10 +24,20 @@ float Dimension::getCloudHeight() {
+ 	return 128;
+ }
+ 
++extern bool g_oldpeNetherAtmosphere;
++
+ void Dimension::updateLightRamp(void) {
+ 	int32_t i;	// r3
+ 	int32_t v2; // s8
+ 
++	if(g_oldpeNetherAtmosphere) {
++		// Bright constant daytime-like ambient light ramp for the Nether
++		for(i = 0; i != 16; ++i) {
++			float norm = (float)i / 15.0f;
++			this->lightRamp[i] = 0.42f + 0.58f * (norm / (3.0f - 2.0f * norm));
++		}
++		return;
++	}
+ 	for(i = 0; i != 16; ++i) {
+ 		v2 = i;
+ 		this->lightRamp[i] = (float)((float)((float)(1.0 - (float)(1.0 - (float)((float)v2 * 0.0625))) / (float)((float)((float)(1.0 - (float)((float)v2 * 0.0625)) * 3.0) + 1.0)) * 0.95) + 0.15;
+@@ -72,18 +82,59 @@ void Dimension::init() {
+ 	this->biomeSourcePtr = new BiomeSource(this->levelPtr);
+ }
+ 
++extern float oldpe_weather_get_rain_level(float partialTick);
++extern float oldpe_weather_get_thunder_level(float partialTick);
++extern float oldpe_weather_get_lightning_flash(float partialTick);
++
+ Color4 Dimension::getFogColor(float a3, float a4) {
++	if(g_oldpeNetherAtmosphere) {
++		// Constant luminous crimson-red Nether fog (no day/night dimming)
++		return Color4(0.50f, 0.13f, 0.09f, 1.0f);
++	}
+ 	float v = Mth::cos((a3 * Mth::PI) * 2);
+ 	float v5 = 0.5f + v*2;
+ 	if(v5 > 1.0f) v5 = 1.0f;
+ 	if(v5 <= 0.0f) v5 = 0.0f;
+ 
+ 	float v6 = (v5 * 0.94f) + 0.06f;
+-	return Color4(v6 * 0.50196f, v6 * 0.8549f, v6, 1);
++	float r = v6 * 0.50196f;
++	float g = v6 * 0.8549f;
++	float b = v6;
++	float rain = oldpe_weather_get_rain_level(a4);
++	if(rain > 0.0f) {
++		float gray = (r * 0.30f + g * 0.59f + b * 0.11f) * 0.65f;
++		float inv = 1.0f - rain * 0.72f;
++		r = r * inv + gray * (1.0f - inv);
++		g = g * inv + gray * (1.0f - inv);
++		b = b * inv + gray * (1.0f - inv);
++	}
++	float thunder = oldpe_weather_get_thunder_level(a4);
++	if(thunder > 0.0f) {
++		float gray = (r * 0.30f + g * 0.59f + b * 0.11f) * 0.25f;
++		float inv = 1.0f - thunder * 0.70f;
++		r = r * inv + gray * (1.0f - inv);
++		g = g * inv + gray * (1.0f - inv);
++		b = b * inv + gray * (1.0f - inv);
++	}
++	float flash = oldpe_weather_get_lightning_flash(a4);
++	if(flash > 0.0f) {
++		float f = flash * 0.55f;
++		r = r * (1.0f - f) + 0.82f * f;
++		g = g * (1.0f - f) + 0.86f * f;
++		b = b * (1.0f - f) + 1.0f * f;
++	}
++	return Color4(r, g, b, 1);
+ }
+ 
+ 
+ Color4 Dimension::getSunriseColor(float a3, float a4) {
++	if(g_oldpeNetherAtmosphere) {
++		return Color4(0, 0, 0, 0);
++	}
++	float rain = oldpe_weather_get_rain_level(a4);
++	if(rain >= 0.99f) {
++		return Color4(0, 0, 0, 0);
++	}
+ 	float v4 = Mth::cos((a3 * Mth::PI)*2);
+ 	if(v4 >= -0.4f && v4 <= 0.4f) {
+ 		//TODO inlined stuff
+@@ -91,7 +142,7 @@ Color4 Dimension::getSunriseColor(float a3, float a4) {
+ 		float v6 = 1.0f - (float)((float)(1.0f - Mth::sin((float)(v5 * Mth::PI))) * 0.99f);
+ 		float v7 = (float)(v5 * 0.3f) + 0.7f;
+ 		float v8 = v5 * v5;
+-		return Color4(v7, (float)(v8 * 0.7f) + 0.2f, (float)(v8 * 0.0f) + 0.2f, v6 * v6);
++		return Color4(v7, (float)(v8 * 0.7f) + 0.2f, (float)(v8 * 0.0f) + 0.2f, v6 * v6 * (1.0f - rain));
+ 	}
+ 	return Color4(0, 0, 0, 0);
+ }
+diff --git a/minecraftpe/impl/math/HitResult.cpp b/minecraftpe/impl/math/HitResult.cpp
+index 897331d..ac7b403 100644
+--- a/minecraftpe/impl/math/HitResult.cpp
++++ b/minecraftpe/impl/math/HitResult.cpp
+@@ -1,7 +1,7 @@
+ #include <math/HitResult.hpp>
+ #include <entity/Entity.hpp>
+ 
+-HitResult::HitResult(void) : hitType(2), entity(0), field_24(0), hitVec(0, 0, 0){
++HitResult::HitResult(void) : hitType(2), x(0), y(0), z(0), face(0), hitVec(0, 0, 0), entity(0), field_24(0){
+ 
+ }
+ 
+@@ -10,7 +10,7 @@ HitResult::HitResult(int32_t x, int32_t y, int32_t z, int32_t a5, const Vec3& a6
+ }
+ 
+ HitResult::HitResult(Entity* e)
+-	: hitType(1), entity(e), field_24(0), hitVec(e->posX, e->posY, e->posZ) {
++	: hitType(1), x(0), y(0), z(0), face(0), hitVec(e->posX, e->posY, e->posZ), entity(e), field_24(0) {
+ }
+ 
+ HitResult::HitResult(const HitResult& vec)
+diff --git a/minecraftpe/impl/network/ClientSideNetworkHandler.cpp b/minecraftpe/impl/network/ClientSideNetworkHandler.cpp
+index 06b8b89..4084d37 100644
+--- a/minecraftpe/impl/network/ClientSideNetworkHandler.cpp
++++ b/minecraftpe/impl/network/ClientSideNetworkHandler.cpp
+@@ -24,6 +24,8 @@
+ 
+ #include <level/chunk/LevelChunk.hpp>
+ #include <level/dimension/Dimension.hpp>
++#include <level/LightLayer.hpp>
++#include <rendering/LevelRenderer.hpp>
+ #include <level/gen/ChunkSource.hpp>
+ #include <level/storage/LevelStorageSource.hpp>
+ #include <math/Mth.hpp>
+@@ -73,10 +75,201 @@
+ #include <network/packet/UpdateBlockPacket.hpp>
+ #include <stdlib.h>
+ #include <tile/Tile.hpp>
++#include <tile/entity/ChestTileEntity.hpp>
+ #include <tile/entity/FurnaceTileEntity.hpp>
+ #include <tile/entity/TileEntity.hpp>
+ #include <util/_ChunkSorter.hpp>
+ #include <algorithm>
++#include <map>
++#include <string.h>
++
++namespace {
++static bool s_initialChunksFinalized = false;
++static bool s_worldSwitchActive = false;
++static uint8_t s_worldSwitchMask[256] = {0};
++static int s_worldSwitchReceived = 0;
++static uint8_t s_chunkEverPopulated[256] = {0};
++static std::map<uint64_t, CompoundTag*> s_pendingEntityData;
++
++static inline uint64_t makeEntityDataKey(int32_t x, int32_t y, int32_t z) {
++	return ((uint64_t)(uint16_t)(x & 0xFFFF) << 24)
++		| ((uint64_t)(uint8_t)(y & 0xFF) << 16)
++		| (uint64_t)(uint16_t)(z & 0xFFFF);
++}
++
++static void clearPendingEntityData() {
++	for(auto& kv : s_pendingEntityData) {
++		if(kv.second) {
++			kv.second->deleteChildren();
++			delete kv.second;
++		}
++	}
++	s_pendingEntityData.clear();
++}
++
++static void resetClientWorldChunkTracking() {
++	s_initialChunksFinalized = false;
++	s_worldSwitchActive = false;
++	memset(s_worldSwitchMask, 0, sizeof(s_worldSwitchMask));
++	s_worldSwitchReceived = 0;
++	memset(s_chunkEverPopulated, 0, sizeof(s_chunkEverPopulated));
++	clearPendingEntityData();
++}
++
++static void clearAllClientTileEntities(Level* level, Minecraft* mc) {
++	clearPendingEntityData();
++	if(!level) return;
++	if(mc && mc->player && mc->player->currentContainer) {
++		mc->player->closeContainer();
++	}
++	for(size_t i = 0; i < level->tileEntities.size(); ++i) {
++		TileEntity* te = level->tileEntities[i];
++		if(te && te->type == 2) {
++			((ChestTileEntity*)te)->unpair();
++		}
++	}
++	if(!level->tickingTileEntities) {
++		for(int cx = 0; cx < 16; ++cx) {
++			for(int cz = 0; cz < 16; ++cz) {
++				LevelChunk* lc = level->getChunk(cx, cz);
++				if(lc && !lc->isEmpty()) {
++					lc->tileEntities.clear();
++				}
++			}
++		}
++		for(size_t i = 0; i < level->tileEntities.size(); ++i) {
++			delete level->tileEntities[i];
++		}
++		level->tileEntities.clear();
++		for(size_t i = 0; i < level->scheduledTileEntityAdds.size(); ++i) {
++			delete level->scheduledTileEntityAdds[i];
++		}
++		level->scheduledTileEntityAdds.clear();
++	} else {
++		for(size_t i = 0; i < level->tileEntities.size(); ++i) {
++			if(level->tileEntities[i]) {
++				level->tileEntities[i]->setRemoved();
++			}
++		}
++		for(size_t i = 0; i < level->scheduledTileEntityAdds.size(); ++i) {
++			delete level->scheduledTileEntityAdds[i];
++		}
++		level->scheduledTileEntityAdds.clear();
++	}
++}
++
++static void finalizeAllChunkLights(Level* level) {
++	if(!level) return;
++	for(int cx = 0; cx < 16; ++cx) {
++		for(int cz = 0; cz < 16; ++cz) {
++			LevelChunk* lc = level->getChunk(cx, cz);
++			if(lc && !lc->isEmpty()) {
++				for(int i = 0; i < 16; ++i) {
++					lc->lightGaps(i, 0);
++					lc->lightGaps(i, 15);
++					lc->lightGaps(0, i);
++					lc->lightGaps(15, i);
++				}
++			}
++		}
++	}
++	for(int pass = 0; pass < 160 && level->updateLights(); ++pass) {
++	}
++	// Mark all RenderChunks dirty in-place instead of calling allChanged()
++	// so existing chunks and chests never vanish or flicker.
++	level->setTilesDirty(0, 0, 0, 255, 127, 255);
++}
++} // namespace
++
++bool oldpe_client_is_player_chunk_ready(Minecraft* mc) {
++	if(!mc || !mc->level || !mc->level->isClient) return true;
++	if(!mc->isOnlineClient() || !mc->serverSideNetworkHandler || !mc->player) return true;
++	ClientSideNetworkHandler* net = (ClientSideNetworkHandler*)mc->serverSideNetworkHandler;
++	int pcx = Mth::floor(mc->player->posX * 0.0625f);
++	int pcz = Mth::floor(mc->player->posZ * 0.0625f);
++	if(pcx < 0 || pcx > 15 || pcz < 0 || pcz > 15) return true;
++	int idx = (pcx << 4) | pcz;
++	if(!net->chunksLoaded[idx]) return false;
++	if(s_worldSwitchActive && !s_worldSwitchMask[idx]) return false;
++	return true;
++}
++
++void oldpe_unstuck_player_if_embedded(Minecraft* mc) {
++	if(!mc || !mc->level || !mc->player) return;
++	LocalPlayer* p = mc->player;
++	if(p->noclip || p->isSleeping() || p->ridingAt || p->health <= 0) return;
++	if(!oldpe_client_is_player_chunk_ready(mc)) return;
++
++	// Inset box by 4cm so normal floor standing / wall contact never triggers false positives.
++	AABB inner = p->boundingBox.grow(-0.04f, -0.04f, -0.04f);
++	if(inner.minX >= inner.maxX || inner.minY >= inner.maxY || inner.minZ >= inner.maxZ) return;
++	std::vector<AABB>* hits = mc->level->getCubes(p, inner, 0);
++	if(!hits || hits->empty()) return;
++
++	float curFeet = p->boundingBox.minY;
++	float highestTop = curFeet;
++	for(size_t i = 0; i < hits->size(); ++i) {
++		if((*hits)[i].maxY > highestTop) highestTop = (*hits)[i].maxY;
++	}
++
++	auto isFreeAt = [&](float cx, float feetY, float cz) -> bool {
++		float halfW = p->entityWidth * 0.5f;
++		AABB cand(cx - halfW + 0.02f, feetY + 0.02f, cz - halfW + 0.02f,
++				  cx + halfW - 0.02f, feetY + p->entityHeight - 0.02f, cz + halfW - 0.02f);
++		std::vector<AABB>* c = mc->level->getCubes(p, cand, 0);
++		return !c || c->empty();
++	};
++
++	auto tryHorizontalPush = [&]() -> bool {
++		static const float kDirs[4][2] = {{1.0f, 0.0f}, {-1.0f, 0.0f}, {0.0f, 1.0f}, {0.0f, -1.0f}};
++		static const float kDists[4] = {0.14f, 0.28f, 0.45f, 0.65f};
++		for(int di = 0; di < 4; ++di) {
++			float d = kDists[di];
++			for(int k = 0; k < 4; ++k) {
++				float tx = p->posX + kDirs[k][0] * d;
++				float tz = p->posZ + kDirs[k][1] * d;
++				if(isFreeAt(tx, curFeet, tz)) {
++					p->setPos(tx, p->posY, tz);
++					p->prevPosX = tx;
++					p->prevX = tx;
++					p->prevPosZ = tz;
++					p->prevZ = tz;
++					return true;
++				}
++			}
++		}
++		return false;
++	};
++
++	bool inSolidWall = (p->isInWall() != 0);
++	// If caught sideways in a thin tall block (e.g. door closed on player), nudge sideways before lifting.
++	if(!inSolidWall && (highestTop - curFeet) > 1.05f) {
++		if(tryHorizontalPush()) return;
++	}
++
++	// Lift cleanly onto the top surface of the ground block(s) when feet/body are sunk in terrain.
++	float startFeet = highestTop + 0.002f;
++	int maxExtraSteps = inSolidWall ? 3 : 2;
++	if(startFeet - curFeet <= 2.5f || inSolidWall) {
++		for(int step = 0; step <= maxExtraSteps; ++step) {
++			float tryFeet = startFeet + (float)step;
++			if(tryFeet > 127.0f) break;
++			if(isFreeAt(p->posX, tryFeet, p->posZ)) {
++				float newPosY = tryFeet + p->ridingHeight - p->ySize;
++				p->setPos(p->posX, newPosY, p->posZ);
++				p->prevPosY = newPosY;
++				p->prevY = newPosY;
++				if(p->motionY < 0.0f) p->motionY = 0.0f;
++				p->fallDistance = 0.0f;
++				p->onGround = 1;
++				return;
++			}
++		}
++	}
++
++	// Fallback if ceiling is blocked: push out sideways.
++	tryHorizontalPush();
++}
+ 
+ ClientSideNetworkHandler::ClientSideNetworkHandler(Minecraft* a2, IRakNetInstance* a3) {
+ 	this->minecraft = a2;
+@@ -87,6 +280,7 @@ ClientSideNetworkHandler::ClientSideNetworkHandler(Minecraft* a2, IRakNetInstanc
+ 	this->requestedChunks = 0;
+ 	this->_isRealmsServer = 0;
+ 	this->rakPeer = a3->getPeer();
++	resetClientWorldChunkTracking();
+ }
+ bool_t ClientSideNetworkHandler::areAllChunksLoaded() {
+ 	return this->loadedChunks > 255;
+@@ -140,16 +334,25 @@ void ClientSideNetworkHandler::setRealmsServer() {
+ 	this->_isRealmsServer = 1;
+ }
+ 
++extern bool g_oldpeNetherAtmosphere;
++
+ void ClientSideNetworkHandler::levelGenerated(Level* a2) {
+ 	int v4;					// r1
+ 	LevelStorageSource* ls; // r7
+ 	LevelData* LevelData;	// r0
+ 
++	resetClientWorldChunkTracking();
+ 	this->level = (MultiPlayerLevel*)a2;
+ 	v4 = this->timeToSet;
+ 	if(v4) {
+ 		a2->setTime(v4);
+ 	}
++	if(g_oldpeNetherAtmosphere && a2) {
++		if(a2->dimensionPtr) {
++			a2->dimensionPtr->updateLightRamp();
++		}
++		a2->skyDarken = 0;
++	}
+ 	if(this->_isRealmsServer) {
+ 		if(this->minecraft->getLevelSource()) {
+ 			this->minecraft->getLevelSource()->storeToCache(a2->getLevelData(), LevelStorageSource::TempLevelId);
+@@ -160,7 +363,13 @@ void ClientSideNetworkHandler::levelGenerated(Level* a2) {
+ 	this->arrangeRequestChunkOrder();
+ 	this->requestNextChunk();
+ }
++static Inventory* s_syncedSurvivalInv = nullptr;
++static bool s_wasCreativeMode = false;
++
+ ClientSideNetworkHandler::~ClientSideNetworkHandler() {
++	clearPendingEntityData();
++	s_syncedSurvivalInv = nullptr;
++	s_wasCreativeMode = false;
+ }
+ void ClientSideNetworkHandler::onConnect(const RakNet::RakNetGUID& a2) {
+ 	a2.ToString();
+@@ -192,7 +401,7 @@ void ClientSideNetworkHandler::onDisconnect(const RakNet::RakNetGUID& a2) {
+ 		this->minecraft->setScreen(new DisconnectionScreen("You have been disconnected"));
+ 		this->minecraft->setLeaveGame();
+ 	} else {
+-		this->minecraft->gui.addMessage("error", "Disconnected from server", 2400);
++		this->minecraft->setScreen(new DisconnectionScreen("Disconnected from server"));
+ 	}
+ }
+ void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID&, struct LoginStatusPacket* a3) {
+@@ -207,10 +416,55 @@ void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID&, struct LoginSta
+ 		this->rakNetInstance->setIsLoggedIn(1);
+ 	}
+ }
++extern bool g_oldpeNetherAtmosphere;
++extern bool g_oldpeNetherHasBoss;
++extern bool g_oldpeNetherBossDefeated;
++extern int32_t g_oldpeNetherBossX;
++extern int32_t g_oldpeNetherBossZ;
++extern void oldpe_weather_set_server_state(bool isRaining, bool isThundering, bool isNether);
++extern void oldpe_weather_spawn_lightning(int32_t x, int32_t y, int32_t z, int32_t seed, Minecraft* mc);
++extern void oldpe_weather_spawn_crimson_lightning(int32_t x, int32_t y, int32_t z, int32_t seed, Minecraft* mc);
++extern void oldpe_weather_spawn_boss_telegraph(int32_t x, int32_t y, int32_t z, int32_t durationTicks, Minecraft* mc);
++extern void oldpe_weather_spawn_boss_shockwave(int32_t x, int32_t y, int32_t z, int32_t radiusTenths, Minecraft* mc);
++extern void oldpe_weather_spawn_bloodfruit_drop(int32_t x, int32_t y, int32_t z, Minecraft* mc);
++extern void oldpe_jukebox_handle_event(int32_t x, int32_t y, int32_t z, int32_t data, Minecraft* mc);
++namespace WebOverlayUI {
++	void setRegenState(int regenTicks, int fireShieldTicks);
++}
++
+ void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID&, struct SetTimePacket* a3) {
++	bool changed = (g_oldpeNetherAtmosphere != a3->isNether);
++	g_oldpeNetherAtmosphere = a3->isNether;
++	oldpe_weather_set_server_state(a3->isRaining, a3->isThundering, a3->isNether);
++	if(a3->isNether && a3->hasBossMarker) {
++		g_oldpeNetherHasBoss = true;
++		g_oldpeNetherBossDefeated = a3->bossDefeated;
++		g_oldpeNetherBossX = (int32_t)a3->bossX;
++		g_oldpeNetherBossZ = (int32_t)a3->bossZ;
++	} else if(!a3->isNether) {
++		g_oldpeNetherHasBoss = false;
++		g_oldpeNetherBossDefeated = false;
++	}
+ 	if(this->level) {
+ 		this->level->setTime(a3->timeValue);
+ 		this->level->setDayCycleActive(a3->stopTime);
++		if(changed) {
++			if(this->level->dimensionPtr) {
++				this->level->dimensionPtr->updateLightRamp();
++			}
++			if(g_oldpeNetherAtmosphere) {
++				this->level->skyDarken = 0;
++			}
++			// Clear stale TileEntities (chests/signs) from the old world immediately
++			// and begin tracking the new world's 256-chunk arrival batch.
++			clearAllClientTileEntities(this->level, this->minecraft);
++			s_worldSwitchActive = true;
++			memset(s_worldSwitchMask, 0, sizeof(s_worldSwitchMask));
++			s_worldSwitchReceived = 0;
++			// Mark chunks dirty in-place instead of allChanged() so existing meshes
++			// and entities/chests never vanish or flicker during world switch.
++			this->level->setTilesDirty(0, 0, 0, 255, 127, 255);
++		}
+ 	} else {
+ 		this->timeToSet = a3->timeValue;
+ 	}
+@@ -224,6 +478,8 @@ void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID& a2, struct Start
+ 	Minecraft* minecraft;			 // r4
+ 
+ 	LevelStorageSource* levelSource = this->minecraft->getLevelSource();
++	s_syncedSurvivalInv = nullptr;
++	s_wasCreativeMode = false;
+ 	levelSource->deleteLevel(LevelStorageSource::TempLevelId);
+ 	if(this->_isRealmsServer) {
+ 		LevelData v14;
+@@ -288,6 +544,7 @@ void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID&, struct AddEntit
+ 				int32_t v9 = -pk->did;
+ 				((FallingTile*)e)->blockID = (uint8_t)v9;
+ 				((FallingTile*)e)->blockMetaMaybe = v9 >> 16;
++				goto LABEL_10;
+ 			} else if(pk->type != 80) {
+ LABEL_10:
+ 				if(pk->did > 0) {
+@@ -421,6 +678,22 @@ void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID& a2, struct Level
+ 	if(this->level) {
+ 		if(a3->evid == 9800) {
+ 			this->minecraft->player->setAllPlayersSleeping();
++		} else if(a3->evid == 3005) {
++			oldpe_weather_spawn_lightning(a3->x, a3->y, a3->z, a3->data, this->minecraft);
++		} else if(a3->evid == 3006) {
++			oldpe_weather_spawn_crimson_lightning(a3->x, a3->y, a3->z, a3->data, this->minecraft);
++		} else if(a3->evid == 3007) {
++			oldpe_weather_spawn_boss_telegraph(a3->x, a3->y, a3->z, a3->data, this->minecraft);
++		} else if(a3->evid == 3008) {
++			oldpe_weather_spawn_boss_shockwave(a3->x, a3->y, a3->z, a3->data, this->minecraft);
++		} else if(a3->evid == 3009) {
++			int32_t regenTicks = a3->data & 0xFFFF;
++			int32_t fireTicks = (a3->data >> 16) & 0xFFFF;
++			WebOverlayUI::setRegenState(regenTicks, fireTicks);
++		} else if(a3->evid == 3010) {
++			oldpe_weather_spawn_bloodfruit_drop(a3->x, a3->y, a3->z, this->minecraft);
++		} else if(a3->evid == 3011) {
++			oldpe_jukebox_handle_event(a3->x, a3->y, a3->z, a3->data, this->minecraft);
+ 		} else {
+ 			this->minecraft->level->levelEvent(0, a3->evid, a3->x, a3->y, a3->z, a3->data);
+ 		}
+@@ -441,6 +714,9 @@ void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID&, struct EntityEv
+ }
+ void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID&, struct ChunkDataPacket* pk) {
+ 	if(this->level) {
++		if(pk->xPos < 0 || pk->xPos > 15 || pk->zPos < 0 || pk->zPos > 15) {
++			return;
++		}
+ 		LevelChunk* chunk = this->level->getChunkSource()->create(pk->xPos, pk->zPos);
+ 		if(chunk) {
+ 			if(!chunk->isEmpty()) {
+@@ -454,32 +730,45 @@ void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID&, struct ChunkDat
+ 				int v36 = 0;
+ 				int zw = 16 * pk->zPos;
+ 				int v35 = 16;
++				int chunkIdx = 16 * pk->xPos + pk->zPos;
++				bool wasLoaded = (this->chunksLoaded[chunkIdx] != 0) || (s_chunkEverPopulated[chunkIdx] != 0);
++				// Suppress 32,768 noisy per-block light updates while streaming the chunk,
++				// then compute clean heightmap + skyLight + emissive blockLight in one pass.
++				this->level->setUpdateLights(0);
++				if(chunk->skyLight.data && chunk->skyLight.layerSize > 0) {
++					memset(chunk->skyLight.data, 0, chunk->skyLight.layerSize);
++				}
++				if(chunk->blockLight.data && chunk->blockLight.layerSize > 0) {
++					memset(chunk->blockLight.data, 0, chunk->blockLight.layerSize);
++				}
+ 				for(int index = 0; index != 256; ++index) {
+ 					int mc = 0;
+ 					unsigned char hm = 0;
+ 					pk->stream.Read<unsigned char>(hm);
+-					if(hm) {
++					if(hm || wasLoaded) {
+ 						int zc = index >> 4;
+ 						int xc = index & 0xF;
++						int x = xw + xc;
++						int z = zw + zc;
+ 						do {
++							int ymc = 16 * mc;
+ 							if((((int)hm >> mc) & 1) != 0) {
+-								int ymc = 16 * mc;
+ 								char ids[16];
+ 								char metas[0x8];
+ 								pk->stream.Read(ids, 16);
+ 								pk->stream.Read(metas, 8);
+-								int x = xw + xc;
+-								int z = zw + zc;
+ 
+ 								for(int yc = 0; yc != 16; ++yc){
+ 									int y = yc + ymc;
+ 									int id = (uint8_t)ids[yc];
+ 									int valid = Tile::transformToValidBlockId(id, x, y, z);
+-									this->level->setTileNoUpdate(x, y, z, valid);
++									uint8_t metaByte = (uint8_t)metas[yc >> 1];
++									int meta = (yc & 1) == 0 ? (metaByte & 0xF) : (metaByte >> 4);
++									this->level->setTileAndDataNoUpdate(x, y, z, valid, meta);
+ 								}
+-
+-								for(int i = 0; i < 8; ++i) { //XXX inlined into 2int assign?
+-									chunk->tileMeta.data[((ymc + (((index & 0xF) << 11) | (index >> 4 << 7))) >> 1) + i] = metas[i];
++							} else if(wasLoaded) {
++								for(int yc = 0; yc != 16; ++yc) {
++									this->level->setTileAndDataNoUpdate(x, ymc + yc, z, 0, 0);
+ 								}
+ 							}
+ 							int v18 = minY;
+@@ -514,13 +803,88 @@ void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID&, struct ChunkDat
+ 					}
+ 				}
+ 
+-				if(v31) {
+-					this->level->setTilesDirty(16 * pk->xPos + v35, minY, 16 * pk->zPos + v29, 16 * pk->xPos + v36, maxY, 16 * pk->zPos + v37);
++				this->level->setUpdateLights(1);
++				chunk->recalcHeightmap();
++				// Seed block-light updates for emissive blocks AND eagerly instantiate visible
++				// TileEntities (chests/signs) so they render immediately without waiting for EntityDataPacket.
++				if(chunk->tiles) {
++					for(int xc = 0; xc < 16; ++xc) {
++						for(int zc = 0; zc < 16; ++zc) {
++							int colBase = (xc << 11) | (zc << 7);
++							for(int y = 0; y < 128; ++y) {
++								uint8_t tid = chunk->tiles[colBase | y];
++								if(!tid) continue;
++								if(Tile::lightEmission[tid] > 0) {
++									this->level->updateLight(LightLayer::Block, xw + xc, y, zw + zc, xw + xc, y, zw + zc);
++								}
++								if(tid == 54 || tid == 63 || tid == 68) {
++									int32_t tx = xw + xc;
++									int32_t tz = zw + zc;
++									TileEntity* te = this->level->getTileEntity(tx, y, tz);
++									if(te) {
++										te->clearCache();
++										if(!s_pendingEntityData.empty()) {
++											uint64_t k = makeEntityDataKey(tx, y, tz);
++											auto it = s_pendingEntityData.find(k);
++											if(it != s_pendingEntityData.end()) {
++												CompoundTag* saved = it->second;
++												s_pendingEntityData.erase(it);
++												if(saved) {
++													te->onUpdatePacket(saved);
++													saved->deleteChildren();
++													delete saved;
++												}
++											}
++										}
++									}
++								}
++							}
++						}
++					}
++				}
++				// Stitch sunlight across this chunk's borders and touching neighbor borders incrementally
++				for(int i = 0; i < 16; ++i) {
++					chunk->lightGaps(i, 0);
++					chunk->lightGaps(i, 15);
++					chunk->lightGaps(0, i);
++					chunk->lightGaps(15, i);
++				}
++				if(pk->xPos > 0) {
++					LevelChunk* nb = this->level->getChunk(pk->xPos - 1, pk->zPos);
++					if(nb && !nb->isEmpty()) {
++						for(int i = 0; i < 16; ++i) nb->lightGaps(15, i);
++					}
+ 				}
++				if(pk->xPos < 15) {
++					LevelChunk* nb = this->level->getChunk(pk->xPos + 1, pk->zPos);
++					if(nb && !nb->isEmpty()) {
++						for(int i = 0; i < 16; ++i) nb->lightGaps(0, i);
++					}
++				}
++				if(pk->zPos > 0) {
++					LevelChunk* nb = this->level->getChunk(pk->xPos, pk->zPos - 1);
++					if(nb && !nb->isEmpty()) {
++						for(int i = 0; i < 16; ++i) nb->lightGaps(i, 15);
++					}
++				}
++				if(pk->zPos < 15) {
++					LevelChunk* nb = this->level->getChunk(pk->xPos, pk->zPos + 1);
++					if(nb && !nb->isEmpty()) {
++						for(int i = 0; i < 16; ++i) nb->lightGaps(i, 0);
++					}
++				}
++				for(int pass = 0; pass < 16 && this->level->updateLights(); ++pass) {
++				}
++				this->level->setTilesDirty(xw, 0, zw, xw + 15, 127, zw + 15);
+ 
+ 				chunk->unsaved = 0;
+-				this->chunksLoaded[16 * pk->xPos + pk->zPos] = 1;
+-				if(this->areAllChunksLoaded()) {
++				this->chunksLoaded[chunkIdx] = 1;
++				s_chunkEverPopulated[chunkIdx] = 1;
++				if(!this->areAllChunksLoaded()) {
++					this->requestNextChunk();
++				} else if(!s_initialChunksFinalized) {
++					s_initialChunksFinalized = true;
++					s_worldSwitchActive = false;
+ 					ReadyPacket v47(2);
+ 					this->rakNetInstance->send(v47);
+ 					for(uint32_t v23 = 0; v23 < this->field_28.size(); ++v23) {
+@@ -533,8 +897,23 @@ void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID&, struct ChunkDat
+ 						}
+ 					}
+ 					this->field_28.clear();
+-				} else {
+-					this->requestNextChunk();
++					finalizeAllChunkLights(this->level);
++				} else if(s_worldSwitchActive) {
++					if(!s_worldSwitchMask[chunkIdx]) {
++						s_worldSwitchMask[chunkIdx] = 1;
++						++s_worldSwitchReceived;
++					}
++					if(s_worldSwitchReceived >= 256) {
++						s_worldSwitchActive = false;
++						finalizeAllChunkLights(this->level);
++					}
++				}
++				if(this->minecraft && this->minecraft->player) {
++					int pcx = Mth::floor(this->minecraft->player->posX * 0.0625f);
++					int pcz = Mth::floor(this->minecraft->player->posZ * 0.0625f);
++					if(pcx == pk->xPos && pcz == pk->zPos) {
++						oldpe_unstuck_player_if_embedded(this->minecraft);
++					}
+ 				}
+ 			}
+ 		}
+@@ -681,10 +1060,9 @@ void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID& a2, struct Conta
+ 	if(this->level) {
+ 		if(this->minecraft) {
+ 			if(this->minecraft->player) {
+-				if(a3->containerId == 2) {
++				if(a3->containerId == 2 && !this->minecraft->isCreativeMode()) {
+ 					FurnaceTileEntity* v6 = new FurnaceTileEntity();
+ 					v6->field_34 = 1;
+-					//XXX why v6 is not freed???
+ 					this->minecraft->player->openFurnace(v6);
+ 					if(this->minecraft->player->currentContainer) {
+ 						this->minecraft->player->currentContainer->containerId = (uint8_t)a3->field_C;
+@@ -749,18 +1127,42 @@ void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID& a2, struct Conta
+ 					for(int i = 0; i < (a3->field_10.size() >= 4 ? 4 : a3->field_10.size()); ++i) {
+ 						this->minecraft->player->setArmor(i, &a3->field_10[i]);
+ 					}
++					if(this->minecraft->currentScreen) {
++						this->minecraft->currentScreen->onInternetUpdate();
++					}
+ 				} else {
+ 					if(this->minecraft->player->currentContainer) {
+ 						if(this->minecraft->player->currentContainer->containerId == v7) {
+ 							for(int j = 0; j < a3->field_10.size(); ++j) {
+ 								this->minecraft->player->currentContainer->setSlot(j, &a3->field_10[j]);
+ 							}
++							if(this->minecraft->currentScreen) {
++								this->minecraft->currentScreen->onInternetUpdate();
++							}
+ 						}
+ 					}
+ 				}
+ 			} else {
+-				this->minecraft->player->inventory->clearInventory(-1);
+-				int v9 = this->minecraft->player->inventory->getContainerSize();
++				Inventory* inv = this->minecraft->player->inventory;
++				bool isCreative = this->minecraft->isCreativeMode() != 0;
++				bool preserveLocalHotbar = (!isCreative && s_syncedSurvivalInv == inv && !s_wasCreativeMode);
++
++				int32_t linkedCnt = inv->getLinkedSlotsCount();
++				int32_t containerSize = inv->getContainerSize();
++				int32_t prevLinked[9];
++				bool prevBagHasItem[64] = {false};
++				if(preserveLocalHotbar) {
++					for(int k = 0; k < linkedCnt && k < 9; ++k) {
++						prevLinked[k] = inv->linkedSlots[k].field_0;
++					}
++					for(int s = linkedCnt; s < containerSize && s < 64; ++s) {
++						ItemInstance* it = inv->getItem(s);
++						prevBagHasItem[s] = (it != nullptr && !it->isNull() && it->count > 0);
++					}
++				}
++
++				inv->clearInventory(-1);
++				int v9 = inv->getContainerSize();
+ 				int v10 = a3->field_10.size();
+ 				int v11 = v9 - 9;
+ 				if(v11 < v10) v10 = v11;
+@@ -769,11 +1171,76 @@ void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID& a2, struct Conta
+ 						this->minecraft->player->inventoryMenu.setSlot(v7, &a3->field_10[v7]);
+ 					}
+ 				}
++				// Keep InventoryMenu snapshot in sync with the authoritative server inventory
++				// so broadcastChanges() does not echo stale ContainerSetSlotPackets back.
++				this->minecraft->player->inventoryMenu.items = this->minecraft->player->inventoryMenu.getItems();
+ 
+-				for(int k = 0; k < a3->field_1C.size() && k < this->minecraft->player->inventory->getLinkedSlotsCount(); ++k) {
+-					this->minecraft->player->inventory->linkedSlots[k].field_0 = a3->field_1C[k];
+-					ItemInstance* v25 = this->minecraft->player->inventory->getItem(a3->field_1C[k]);
+-					this->minecraft->player->inventory->setItem(k, v25);
++				if(isCreative) {
++					for(int k = 0; k < a3->field_1C.size() && k < linkedCnt; ++k) {
++						inv->linkedSlots[k].field_0 = a3->field_1C[k];
++						ItemInstance* v25 = inv->getItem(a3->field_1C[k]);
++						inv->setItem(k, v25);
++					}
++					s_syncedSurvivalInv = nullptr;
++					s_wasCreativeMode = true;
++				} else if(!preserveLocalHotbar) {
++					// Initial Survival sync (login / gamemode switch): apply server hotbar cleanly
++					// without duplicates or stale links to empty slots.
++					bool usedBag[64] = {false};
++					for(int k = 0; k < linkedCnt; ++k) {
++						inv->linkedSlots[k].field_0 = -1;
++						inv->setItem(k, 0);
++					}
++					for(int k = 0; k < a3->field_1C.size() && k < linkedCnt; ++k) {
++						int32_t s = a3->field_1C[k];
++						if(s >= linkedCnt && s < containerSize && s < 64 && !usedBag[s]) {
++							ItemInstance* v25 = inv->getItem(s);
++							if(v25 && !v25->isNull() && v25->count > 0) {
++								inv->linkedSlots[k].field_0 = s;
++								inv->setItem(k, v25);
++								usedBag[s] = true;
++							}
++						}
++					}
++					s_syncedSurvivalInv = inv;
++					s_wasCreativeMode = false;
++				} else {
++					// Ongoing Survival sync: preserve the player's local hotbar layout in place.
++					// Keep existing slot links whose bag slot still has an item, clear emptied links
++					// without shifting, and auto-link only newly-appeared bag items into free slots.
++					bool usedBag[64] = {false};
++					for(int k = 0; k < linkedCnt && k < 9; ++k) {
++						inv->linkedSlots[k].field_0 = -1;
++						inv->setItem(k, 0);
++						int32_t s = prevLinked[k];
++						if(s >= linkedCnt && s < containerSize && s < 64 && !usedBag[s]) {
++							ItemInstance* v25 = inv->getItem(s);
++							if(v25 && !v25->isNull() && v25->count > 0) {
++								inv->linkedSlots[k].field_0 = s;
++								inv->setItem(k, v25);
++								usedBag[s] = true;
++							}
++						}
++					}
++					int32_t visibleHotbar = this->minecraft->gui.getNumSlots() - 1;
++					if(visibleHotbar <= 0 || visibleHotbar > linkedCnt) visibleHotbar = linkedCnt;
++					for(int s = linkedCnt; s < containerSize && s < 64; ++s) {
++						if(prevBagHasItem[s] || usedBag[s]) continue;
++						ItemInstance* v25 = inv->getItem(s);
++						if(v25 && !v25->isNull() && v25->count > 0) {
++							for(int k = 0; k < visibleHotbar && k < 9; ++k) {
++								if(inv->linkedSlots[k].field_0 < linkedCnt) {
++									inv->linkedSlots[k].field_0 = s;
++									inv->setItem(k, v25);
++									usedBag[s] = true;
++									break;
++								}
++							}
++						}
++					}
++				}
++				if(this->minecraft->currentScreen) {
++					this->minecraft->currentScreen->onInternetUpdate();
+ 				}
+ 			}
+ 		}
+@@ -812,9 +1279,34 @@ void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID& a2, struct Anima
+ }
+ void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID&, struct EntityDataPacket* a3) {
+ 	if(this->level) {
+-		TileEntity* te = this->level->getTileEntity(a3->x, a3->y, a3->z);
++		int32_t cx = a3->x >> 4;
++		int32_t cz = a3->z >> 4;
++		bool chunkPendingWorldSwitch = s_worldSwitchActive
++			&& cx >= 0 && cx < 16 && cz >= 0 && cz < 16
++			&& !s_worldSwitchMask[(cx << 4) | cz];
++		TileEntity* te = chunkPendingWorldSwitch ? nullptr : this->level->getTileEntity(a3->x, a3->y, a3->z);
+ 		if(te) {
+ 			te->onUpdatePacket(&a3->data);
++		} else if(a3->y >= 0 && a3->y < 128) {
++			// EntityDataPacket arrived before its split ChunkDataPacket finished reassembling:
++			// buffer a deep copy and apply it as soon as the chunk populates this TileEntity.
++			uint64_t k = makeEntityDataKey(a3->x, a3->y, a3->z);
++			auto it = s_pendingEntityData.find(k);
++			if(it != s_pendingEntityData.end()) {
++				if(it->second) {
++					it->second->deleteChildren();
++					delete it->second;
++				}
++				s_pendingEntityData.erase(it);
++			}
++			if(s_pendingEntityData.size() < 512) {
++				Tag* cp = a3->data.copy();
++				if(cp && cp->getId() == 10) {
++					s_pendingEntityData[k] = (CompoundTag*)cp;
++				} else {
++					delete cp;
++				}
++			}
+ 		}
+ 	}
+ }
+diff --git a/minecraftpe/impl/rendering/Font.cpp b/minecraftpe/impl/rendering/Font.cpp
+index 048e872..64c7bec 100644
+--- a/minecraftpe/impl/rendering/Font.cpp
++++ b/minecraftpe/impl/rendering/Font.cpp
+@@ -33,35 +33,51 @@ float Font::buildChar(int32_t a2, float a3, float a4, bool_t mb){
+ 	float v7, v8, v9, v10, v11, v12, v13, v14, v15;
+ 
+ 	if(a2 == 32) return 4.0f;
+-	if(mb || a2 > 255){
++	float xTrim = 0.0f;
++	if((mb || a2 > 255) && this->glyphSizes && a2 >= 0 && a2 < 65536){
+ 		v6 = this->glyphSizes[a2];
+-		v7 = (float)(v6 >> 4);
+-		v8 = ((float)((v6&0xf) + 1) - v7) * 0.5f + 1.0;
++		int32_t startCol = (v6 >> 4) & 0xf;
++		int32_t endCol = v6 & 0xf;
++		if(v6 == 0 || endCol < startCol){
++			v7 = 0.0f;
++			xTrim = 0.0f;
++			v8 = 0.0f;
++		}else{
++			v7 = (float)startCol;
++			// glyph_sizes.bin stores 16px-space columns, while rendered quad is 8 GUI px wide (0.5x scale)
++			xTrim = v7 * 0.5f;
++			v8 = ((float)(endCol + 1) - v7) * 0.5f + 1.0f;
++		}
+ 	}else{
+-		v7 = 0;
+-		v8 = this->charLength[a2];
++		v7 = 0.0f;
++		xTrim = 0.0f;
++		v8 = (a2 >= 0 && a2 < 256) ? this->charLength[a2] : 0.0f;
+ 	}
+-	v9 = a3-v7;
+-	v10 = a2&0xf0;
+-	v11 = (16*(a2&0xf));
+-	v12 = v11*0.0039062;
+-	v13 = floor((float)(a3-v7));
+-	Tesselator::instance.instance.vertexUV(v13, a4+8, 0, v11*0.0039062, (float)(v10+15.99)*0.0039062);
+-	v14 = (float)(v11 + 15.99) * 0.0039062;
+-	v15 = floor((float)(v9 + 8.0));
+-	Tesselator::instance.instance.vertexUV(v15, a4 + 8.0, 0.0, v14, (float)(v10 + 15.99) * 0.0039062);
+-	Tesselator::instance.instance.vertexUV(v15, a4, 0.0, v14, v10 * 0.0039062);
+-	Tesselator::instance.instance.vertexUV(v13, a4, 0.0, v12, v10 * 0.0039062);
++	v9 = a3 - xTrim;
++	v10 = (float)(a2 & 0xf0);
++	v11 = (float)(16 * (a2 & 0xf));
++	v12 = v11 * 0.00390625f;
++	v13 = floorf(v9);
++	float vBot = (v10 + 15.99f) * 0.00390625f;
++	float vTop = v10 * 0.00390625f;
++	Tesselator::instance.instance.vertexUV(v13, a4 + 8.0f, 0, v12, vBot);
++	v14 = (v11 + 15.99f) * 0.00390625f;
++	v15 = v13 + 8.0f;
++	Tesselator::instance.instance.vertexUV(v15, a4 + 8.0f, 0, v14, vBot);
++	Tesselator::instance.instance.vertexUV(v15, a4, 0, v14, vTop);
++	Tesselator::instance.instance.vertexUV(v13, a4, 0, v12, vTop);
+ 	return v8;
+ }
+ 
+ int32_t Font::charWidth(int32_t a2, bool_t a3){
+ 	if(a2 == ' ') return 4;
+-	if(a2 <= 255 && !a3) return this->charWidths[a2];
+-	if(this->glyphSizes){
++	if(a2 >= 0 && a2 <= 255 && !a3) return this->charWidths[a2];
++	if(this->glyphSizes && a2 >= 0 && a2 < 65536){
+ 		int32_t r = this->glyphSizes[a2];
+-		if(r){
+-			return (int32_t)((r&0xf)+1 - (r>>4))/2 + 1;
++		int32_t startCol = (r >> 4) & 0xf;
++		int32_t endCol = r & 0xf;
++		if(r && endCol >= startCol){
++			return (int32_t)(((endCol + 1) - startCol) / 2) + 1;
+ 		}
+ 	}
+ 	return 0;
+@@ -192,6 +208,48 @@ void Font::drawTransformed(const std::string& s, float x, float y, int32_t col,
+ 	glPopMatrix();
+ }
+ void Font::drawWordWrap(const std::string& a2, float x, float y, float wrapAfter, int32_t color, bool_t shadow, bool_t a8) {
++	if(this->containsUnicodeChar(a2)) {
++		float maxW = wrapAfter > 16.0f ? wrapAfter : 16.0f;
++		const uint8_t* ptr = (const uint8_t*)a2.c_str();
++		int32_t rem = (int32_t)a2.length();
++		std::string line;
++		float lineW = 0.0f;
++		auto flushLine = [&]() {
++			if(!line.empty()) {
++				float drawX = a8 ? (x + (maxW - lineW) * 0.5f) : x;
++				if(shadow) this->drawShadow(line, drawX, y, color);
++				else this->draw(line, drawX, y, color);
++				line.clear();
++				lineW = 0.0f;
++			}
++			y += this->field_C;
++		};
++		while(rem > 0) {
++			int32_t cp = 0;
++			int32_t step = utf8proc_iterate(ptr, rem, &cp);
++			if(step <= 0) break;
++			if(cp == '\n') {
++				flushLine();
++				ptr += step;
++				rem -= step;
++				continue;
++			}
++			float cw = (float)this->charWidth(cp, 1);
++			if(!line.empty() && lineW + cw > maxW) {
++				flushLine();
++			}
++			line.append((const char*)ptr, (size_t)step);
++			lineW += cw;
++			ptr += step;
++			rem -= step;
++		}
++		if(!line.empty()) {
++			float drawX = a8 ? (x + (maxW - lineW) * 0.5f) : x;
++			if(shadow) this->drawShadow(line, drawX, y, color);
++			else this->draw(line, drawX, y, color);
++		}
++		return;
++	}
+ 	int32_t v13 = 0;
+ 	Util::stringSplit(a2, (int32_t)wrapAfter, this->charLength, [&a8, &x, &shadow, this, &y, &color, &v13](const std::string& ss, float f) {
+ 		if(ss.size()) {
+@@ -247,6 +305,37 @@ float Font::getPixelLength(const std::string& s) const{
+ 	return v5;
+ }
+ int32_t Font::height(const std::string& s, int32_t z) {
++	if(this->containsUnicodeChar(s)) {
++		float maxW = z > 16 ? (float)z : 16.0f;
++		const uint8_t* ptr = (const uint8_t*)s.c_str();
++		int32_t rem = (int32_t)s.length();
++		int32_t lines = 1;
++		float lineW = 0.0f;
++		bool hasCharOnLine = false;
++		while(rem > 0) {
++			int32_t cp = 0;
++			int32_t step = utf8proc_iterate(ptr, rem, &cp);
++			if(step <= 0) break;
++			if(cp == '\n') {
++				++lines;
++				lineW = 0.0f;
++				hasCharOnLine = false;
++				ptr += step;
++				rem -= step;
++				continue;
++			}
++			float cw = (float)this->charWidth(cp, 1);
++			if(hasCharOnLine && lineW + cw > maxW) {
++				++lines;
++				lineW = 0.0f;
++			}
++			lineW += cw;
++			hasCharOnLine = true;
++			ptr += step;
++			rem -= step;
++		}
++		return lines * this->field_C;
++	}
+ 	std::vector<std::vector<std::string>> v21 = this->getParagraphs(s);
+ 	int32_t v5 = 0;
+ 	for(auto&& v: v21) {
+diff --git a/minecraftpe/impl/rendering/GameRenderer.cpp b/minecraftpe/impl/rendering/GameRenderer.cpp
+index 33e0b5f..c2af14e 100644
+--- a/minecraftpe/impl/rendering/GameRenderer.cpp
++++ b/minecraftpe/impl/rendering/GameRenderer.cpp
+@@ -25,6 +25,17 @@
+ #include <tile/material/Material.hpp>
+ #include <unigl.hpp>
+ 
++#ifdef OLDPE_VR
++// OldPE VR (Android/Quest build only): per-eye camera, projection and hand rendering hooks.
++extern bool oldpe_vr_eye_pass();
++extern bool oldpe_vr_is_right_eye();
++extern bool oldpe_vr_setup_camera(float zNear, float zFar);
++extern bool oldpe_vr_setup_cull_camera(float zNear, float zFar);
++extern bool oldpe_vr_load_projection(float zNear, float zFar);
++extern bool oldpe_vr_apply_viewport();
++extern void oldpe_vr_render_hands(GameRenderer* gr, float pt);
++#endif
++
+ int32_t _t_keepPic = -1;
+ GameRenderer::GameRenderer(struct Minecraft* a2)
+ 	: field_74(0, 0, 0, 0)
+@@ -294,7 +305,7 @@ void GameRenderer::pick(float a2) {
+ 					float v81 = maxZ;
+ 					Vec3 mobpos = this->minecraft->viewEntity->getPos(a2);
+ 
+-					if(this->minecraft->options.thirdPerson) {
++					if(this->minecraft->options.thirdPerson && this->minecraft->useTouchscreen() && !this->minecraft->options.useJoypad) {
+ 						mobpos = v72;
+ 						minX = v72.x - 0.5;
+ 						v77 = v72.y - 0.5;
+@@ -560,6 +571,12 @@ void GameRenderer::renderItemInHand(float a2, int32_t a3) {
+ 	Minecraft* v16;		  // r3
+ 	Minecraft* v17;		  // r3
+ 
++#ifdef OLDPE_VR
++	if(oldpe_vr_eye_pass()) {
++		oldpe_vr_render_hands(this, a2);
++		return;
++	}
++#endif
+ 	this->minecraft->player->setupLighting(this->minecraft->options.graphics, a2);
+ 	glLoadIdentity();
+ 	glPushMatrix();
+@@ -600,7 +617,7 @@ void GameRenderer::renderItemInHand(float a2, int32_t a3) {
+ 						EnableState v22(2896);
+ 						EnableState v23(0x4000);
+ 						EnableState v24(2977);
+-						EnableClientState(32885);
++						EnableClientState v25(32885);
+ 						this->itemInHandRenderer->render(a2);
+ 					} else {
+ 						this->itemInHandRenderer->render(a2);
+@@ -630,6 +647,9 @@ void GameRenderer::renderLevel(float pt) {
+ 		if(!this->minecraft->player) return;
+ 		this->minecraft->viewEntity = this->minecraft->player;
+ 	}
++#ifdef OLDPE_VR
++	if(!oldpe_vr_eye_pass())
++#endif
+ 	this->pick(pt);
+ 	Mob* ve = this->minecraft->viewEntity;
+ 	LevelRenderer* levelRenderer = this->minecraft->levelRenderer;
+@@ -638,10 +658,16 @@ void GameRenderer::renderLevel(float pt) {
+ 	float renderY = ve->prevPosY + (ve->posY - ve->prevPosY) * pt;
+ 	float renderZ = ve->prevPosZ + (ve->posZ - ve->prevPosZ) * pt;
+ 
++#ifdef OLDPE_VR
++	if(!oldpe_vr_apply_viewport())
++#endif
+ 	glViewport(0, 0, this->minecraft->width, this->minecraft->height);
+ 	this->setupClearColor(pt);
+ 	glClear(0x4500u);
+ 	this->setupCamera(pt, 0);
++#ifdef OLDPE_VR
++	if(!oldpe_vr_eye_pass())
++#endif
+ 	this->saveMatrices();
+ 
+ 	EnableState v18(this->enableScissorTest ? GL_SCISSOR_TEST : 0);
+@@ -649,11 +675,25 @@ void GameRenderer::renderLevel(float pt) {
+ 		glScissor(this->scissorRect.minX, this->scissorRect.minY, this->scissorRect.width, this->scissorRect.height);
+ 	}
+ 	this->setupFog(1);
+-	Frustum::frustum.calculateFrustum();
++#ifdef OLDPE_VR
++	if(oldpe_vr_eye_pass()) {
++		if(!oldpe_vr_is_right_eye()) {
++			oldpe_vr_setup_cull_camera(0.05f, this->field_8 * 1.2f);
++			Frustum::frustum.calculateFrustum();
++			oldpe_vr_setup_camera(0.05f, this->field_8 * 1.2f);
++			FrustumCuller v23Init{Frustum::frustum, renderX, renderY, renderZ};
++			this->minecraft->levelRenderer->cullAndSort(&v23Init, this->field_8, pt);
++			this->minecraft->levelRenderer->updateDirtyChunks(ve, 0);
++		}
++	} else
++#endif
++	{
++		Frustum::frustum.calculateFrustum();
++		FrustumCuller v23Init{Frustum::frustum, renderX, renderY, renderZ};
++		this->minecraft->levelRenderer->cullAndSort(&v23Init, this->field_8, pt);
++		this->minecraft->levelRenderer->updateDirtyChunks(ve, 0);
++	}
+ 	FrustumCuller v23{Frustum::frustum, renderX, renderY, renderZ};
+-
+-	this->minecraft->levelRenderer->cullAndSort(&v23, this->field_8, pt);
+-	this->minecraft->levelRenderer->updateDirtyChunks(ve, 0);
+ 	{
+ 		DisableState v21(GL_BLEND);
+ 		glShadeModel(GL_SMOOTH);
+@@ -703,6 +743,11 @@ void GameRenderer::renderLevel(float pt) {
+ 	}
+ 	particleEngine->render(ve, pt);
+ 
++	extern void oldpe_weather_render(Minecraft* mc, float partialTick);
++	extern void oldpe_jukebox_render_notes(Minecraft* mc, float partialTick);
++	oldpe_weather_render(this->minecraft, pt);
++	oldpe_jukebox_render_notes(this->minecraft, pt);
++
+ 	if(this->field_4C == 1.0f) {
+ 		this->renderItemInHand(pt, 0);
+ 	}
+@@ -719,6 +764,9 @@ void GameRenderer::renderSky(LevelRenderer* a2, float a3, float a4) {
+ 	minecraft = this->minecraft;
+ 	v9 = this->field_8;
+ 	this->fov = fov;
++#ifdef OLDPE_VR
++	if(!oldpe_vr_load_projection(2.0f, v9 * 5120.0f))
++#endif
+ 	gluPerspective(fov, (float)minecraft->width / (float)minecraft->height, 2.0, v9 * 5120.0);
+ 	glMatrixMode(0x1700u);
+ 	glScalef((float)(this->field_8 / 100.0) * 128.0, (float)(this->field_8 / 100.0) * 128.0, (float)(this->field_8 / 100.0) * 128.0);
+@@ -756,6 +804,12 @@ void GameRenderer::setupCamera(float a2, int32_t a3) {
+ 			this->field_8 = v6 * 0.8;
+ 		}
+ 	}
++#ifdef OLDPE_VR
++	if(oldpe_vr_setup_camera(0.05f, this->field_8 * 1.2f)) {
++		this->fov = 90.0f;
++		return;
++	}
++#endif
+ 	glMatrixMode(0x1701u);
+ 	glLoadIdentity();
+ 	if(this->field_4C != 1.0) {
+@@ -774,6 +828,8 @@ void GameRenderer::setupCamera(float a2, int32_t a3) {
+ 	}
+ 	this->moveCameraToPlayer(a2);
+ }
++extern bool g_oldpeNetherAtmosphere;
++
+ void GameRenderer::setupClearColor(float a2) {
+ 	Minecraft* minecraft; // r3
+ 	Color4* v5;			  // r6
+@@ -832,7 +888,7 @@ void GameRenderer::setupClearColor(float a2) {
+ 	}
+ LABEL_6:
+ 	v20 = this->minecraft;
+-	v21 = this->field_94 + (float)((float)(this->field_98 - this->field_94) * a2);
++	v21 = g_oldpeNetherAtmosphere ? 1.0f : (this->field_94 + (float)((float)(this->field_98 - this->field_94) * a2));
+ 	this->field_84.r = this->field_84.r * v21;
+ 	this->field_84.g = this->field_84.g * v21;
+ 	this->field_84.b = this->field_84.b * v21;
+@@ -884,8 +940,19 @@ LABEL_8:
+ #else
+ 	glFogi(GL_FOG_MODE, GL_LINEAR);
+ #endif
+-	glFogf(GL_FOG_START, this->field_8 * 0.7);
+-	glFogf(GL_FOG_END, this->field_8);
++	if(g_oldpeNetherAtmosphere) {
++		glFogf(GL_FOG_START, this->field_8 * 0.18f);
++		glFogf(GL_FOG_END, this->field_8 * 0.95f);
++	} else {
++		extern float oldpe_weather_get_rain_level(float partialTick);
++		extern float oldpe_weather_get_thunder_level(float partialTick);
++		float rain = oldpe_weather_get_rain_level(0.0f);
++		float thunder = oldpe_weather_get_thunder_level(0.0f);
++		float fogStartFactor = 0.7f - rain * 0.20f - thunder * 0.12f;
++		float fogEndFactor = 1.0f - rain * 0.08f - thunder * 0.08f;
++		glFogf(GL_FOG_START, this->field_8 * fogStartFactor);
++		glFogf(GL_FOG_END, this->field_8 * fogEndFactor);
++	}
+ 	this->field_150 = 0;
+ 	if(a2 < 0) {
+ 		glFogf(GL_FOG_START, 0.0);
+diff --git a/minecraftpe/impl/rendering/LevelRenderer.cpp b/minecraftpe/impl/rendering/LevelRenderer.cpp
+index 8469817..7a8bab5 100644
+--- a/minecraftpe/impl/rendering/LevelRenderer.cpp
++++ b/minecraftpe/impl/rendering/LevelRenderer.cpp
+@@ -256,7 +256,11 @@ void LevelRenderer::_renderStars(float a2) {
+ 		glPopMatrix();
+ 	}
+ }
++extern float oldpe_weather_get_rain_level(float partialTick);
++
+ void LevelRenderer::_renderSunOrMoon(float a2, bool_t a3) {
++	float rainVis = 1.0f - oldpe_weather_get_rain_level(a2);
++	if(rainVis <= 0.02f) return;
+ 	float v = this->minecraft->level->getSunAngle(a2) / Mth::TAU * 360.0f;
+ 	float v6 = a3 ? 0 : 180.0f;
+ 	float v7 = fmodf(v6 + v, 360.0f);
+@@ -292,7 +296,7 @@ void LevelRenderer::_renderSunOrMoon(float a2, bool_t a3) {
+ 		glPushMatrix();
+ 		{
+ 			BlendFunctionState v18(GL_ONE, GL_ONE);
+-			glColor4f(1.0, 1.0, 1.0, 1.0);
++			glColor4f(rainVis, rainVis, rainVis, rainVis);
+ 			glRotatef(v7, 1.0, 0.0, 0.0);
+ 			Tesselator::instance.draw(1);
+ 		}
+@@ -467,7 +471,13 @@ int32_t LevelRenderer::renderChunks(int32_t a2, float a3, bool_t a4) {
+ 	glPopMatrix();
+ 	return v10;
+ }
++extern bool g_oldpeNetherAtmosphere;
++#ifdef OLDPE_VR
++extern bool oldpe_vr_load_projection(float zNear, float zFar);
++#endif
++
+ void LevelRenderer::renderClouds(float a2) {
++	if(g_oldpeNetherAtmosphere) return;
+ 	float v4;			 // s17
+ 	float v5;			 // r0
+ 	LocalPlayer* player; // r3
+@@ -522,11 +532,24 @@ void LevelRenderer::renderClouds(float a2) {
+ 	DisableState v28(3553);
+ 	EnableClientState v29(32886);
+ 	DisableState v15(this->minecraft->options.graphics ? 0 : 3042);
++	glEnableClientState(GL_VERTEX_ARRAY);
++	if(this->minecraft->options.graphics) {
++		glEnable(GL_BLEND);
++		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
++	}
+ 
+ 	v16 = this->minecraft->gameRenderer->field_8;
+ 	v17 = sqrtf((float)(v7 * v7) + 262140.0);
++#ifdef OLDPE_VR
++	// Use spherical radial fog (length(eyePos)) and push zFar past the 1024x1024 cloud square's
++	// diagonal corner (~726 blocks) so rotating/tilting the headset never changes cloud fog or clipping.
++	glFogi(0x855Au, 0x855Bu);
++	glFogf(0xB63u, 0.0f);
++	glFogf(0xB64u, v17 * 0.96f);
++#else
+ 	glFogf(0xB63u, 0.0);
+ 	glFogf(0xB64u, v17);
++#endif
+ 	if(v7 > 1.0) {
+ #ifdef USEGLES
+ 		glDepthRangef(0.0, 1.0);
+@@ -542,6 +565,9 @@ void LevelRenderer::renderClouds(float a2) {
+ 	glPushMatrix();
+ 	glLoadIdentity();
+ 	fov = this->minecraft->gameRenderer->getFov(a2, 1);
++#ifdef OLDPE_VR
++	if(!oldpe_vr_load_projection(2.0f, v17 * 1.5f))
++#endif
+ 	gluPerspective(fov, (float)this->minecraft->width / (float)this->minecraft->height, 2.0, v17);
+ 	this->cloudsMesh.render();
+ 	glPopMatrix();
+@@ -668,13 +694,15 @@ void LevelRenderer::renderEntities(Vec3 a2, FrustumCuller* a3, bool_t fancyGraph
+ 		this->field_190.clear();
+ 		Level* level = this->level;
+ 		for(auto&& v40: level->tileEntities) {
+-			if(a3->isVisible(v40->aabb)) {
++			if(v40 && !v40->isRemoved() && a3->isVisible(v40->aabb)) {
+ 				if(v40->getShadowRadius() != 0.0) {
+ 					this->field_190.push_back(v40);
+ 				}
+ 				TileEntityRenderDispatcher::getInstance()->render(v40, a5);
+ 			}
+ 		}
++		extern void oldpe_render_spawner_mobs(Level*, Textures*, float, bool);
++		oldpe_render_spawner_mobs(this->level, this->textures, a5, fancyGraphics != 0);
+ 	}
+ 	if (fancyGraphics){
+ 		this->renderShadows(this->field_178, this->field_190, a5);
+@@ -736,7 +764,7 @@ void LevelRenderer::renderHit(Player* a2, const HitResult& a3, int32_t df, void*
+ 	int32_t v14; // r5
+ 	int32_t v16; // [sp+10h] [bp-28h] BYREF
+ 
+-	if(!df && this->destroyProgress > 0.0) {
++	if(!df && a3.hitType == 0 && this->destroyProgress > 0.0) {
+ 		v8 = 0;
+ 		BlendFunctionState v17(0x306u, 0);
+ 		glPushMatrix();
+@@ -783,7 +811,7 @@ void LevelRenderer::renderHitOutline(Player* a2, const HitResult& a3, int32_t a4
+ 	}
+ }
+ void LevelRenderer::renderHitSelect(Player* a2, const HitResult& a3, int32_t a4, void* a5, float a6) {
+-	if(a4 == 0) {
++	if(a4 == 0 && a3.hitType == 0) {
+ 		Tile* v8 = 0;
+ 		EnableState v11(GL_POLYGON_OFFSET_FILL);
+ 		DisableState v12(GL_TEXTURE_2D);
+@@ -916,9 +944,11 @@ void LevelRenderer::renderSky(float a2) {
+ 			this->skyMesh.render();
+ 			//~v8, ~v7, ~v6
+ 		}
+-		this->_renderSunOrMoon(a2, 1);
+-		this->_renderSunOrMoon(a2, v5);
+-		this->_renderStars(a2);
++		if(!g_oldpeNetherAtmosphere) {
++			this->_renderSunOrMoon(a2, 1);
++			this->_renderSunOrMoon(a2, v5);
++			this->_renderStars(a2);
++		}
+ 		glDepthMask(1u);
+ 	}
+ }
+@@ -1153,16 +1183,30 @@ LABEL_4:
+ 	}
+ 	Stopwatch v40;
+ 	v40.start();
++#ifdef OLDPE_VR
++	const double chunkBuildBudgetS = 0.0028; // Keep 120 Hz frames well under the 8.33 ms budget
++#else
++	const double chunkBuildBudgetS = 0.01;
++#endif
+ 	if(v7) {
+ 		if(v7->size() > 1) {
+ 			std::sort(v7->begin(), v7->end(), v37);
+ 		}
+ 		int v20 = v7->size() - 1;
++		int builtNear = 0;
+ 		while(v20 >= 0) {
+ 			RenderChunk* v22 = (*v7)[v20];
+ 			--v20;
++#ifdef OLDPE_VR
++			if(builtNear >= 2 && v40.stopContinue() >= chunkBuildBudgetS) {
++				this->_renderChunks.push_back(v22);
++				--v6;
++				continue;
++			}
++#endif
+ 			v22->rebuild();
+ 			v22->setClean();
++			++builtNear;
+ 		}
+ 		delete v7;
+ 	}
+@@ -1178,7 +1222,7 @@ LABEL_38:
+ 			goto LABEL_39;
+ 		}
+ 	}
+-	if(v40.stopContinue() >= 0.01) {
++	if(v40.stopContinue() >= chunkBuildBudgetS) {
+ 		goto LABEL_39;
+ 	}
+ 	if(v25->isInFrustumMaybe || v23 == 2) {
+@@ -1370,6 +1414,20 @@ void LevelRenderer::entityAdded(Entity* a2) {
+ void LevelRenderer::levelEvent(Player* player, int32_t event, int32_t x, int32_t y, int32_t z, int32_t) {
+ 	if(event == 1003) {
+ 		this->level->playSound(x + 0.5f, y + 0.5f, z + 0.5f, Mth::random() >= 0.5f ? "random.door_close" : "random.door_open", 1.0f, (level->random.nextFloat() * 0.1f) + 0.9f);
++	} else if(event == 1004) {
++		this->level->playSound(x + 0.5f, y + 0.5f, z + 0.5f, "random.fizz", 0.5f, (level->random.nextFloat() - level->random.nextFloat()) * 0.6f + 2.0f);
++		for(int i = 0; i < 8; ++i) {
++			this->level->addParticle(
++				PT_SMOKE,
++				(float)x + level->random.nextFloat(),
++				(float)y + level->random.nextFloat(),
++				(float)z + level->random.nextFloat(),
++				0.0f,
++				0.04f,
++				0.0f,
++				220
++			);
++		}
+ 	}
+ }
+ void LevelRenderer::onAppSuspended() {
+diff --git a/minecraftpe/impl/rendering/entity/HumanoidMobRenderer.cpp b/minecraftpe/impl/rendering/entity/HumanoidMobRenderer.cpp
+index 1cbfa39..9a35fa4 100644
+--- a/minecraftpe/impl/rendering/entity/HumanoidMobRenderer.cpp
++++ b/minecraftpe/impl/rendering/entity/HumanoidMobRenderer.cpp
+@@ -29,6 +29,9 @@ void HumanoidMobRenderer::render(Entity* a2_, float a3, float a4, float a5, floa
+ 	this->hmodel->carryingItem = 0;
+ }
+ void HumanoidMobRenderer::additionalRendering(Mob* a2, float a3) {
++	if(a2 && a2->synchedEntityData.getByte(24) > 0) {
++		return;
++	}
+ 	ItemInstance* v5; // r0
+ 	ItemInstance* v6; // r4
+ 	int32_t v9;			  // r0
+diff --git a/minecraftpe/impl/rendering/entity/MobRenderer.cpp b/minecraftpe/impl/rendering/entity/MobRenderer.cpp
+index 8619eb5..086703f 100644
+--- a/minecraftpe/impl/rendering/entity/MobRenderer.cpp
++++ b/minecraftpe/impl/rendering/entity/MobRenderer.cpp
+@@ -4,10 +4,1108 @@
+ #include <math.h>
+ #include <math/Mth.hpp>
+ #include <rendering/EntityRenderDispatcher.hpp>
++#include <rendering/Tesselator.hpp>
+ #include <rendering/model/Model.hpp>
++#include <rendering/model/ModelPart.hpp>
+ #include <rendering/states/DisableState.hpp>
+ bool MobRenderer::menuMode = 0;
+ 
++namespace {
++
++static void drawSolidUnitBox(float x0, float y0, float z0, float x1, float y1, float z1) {
++	Tesselator::instance.begin(24);
++	// Front (-Z)
++	Tesselator::instance.vertex(x0, y1, z0);
++	Tesselator::instance.vertex(x1, y1, z0);
++	Tesselator::instance.vertex(x1, y0, z0);
++	Tesselator::instance.vertex(x0, y0, z0);
++	// Back (+Z)
++	Tesselator::instance.vertex(x0, y0, z1);
++	Tesselator::instance.vertex(x1, y0, z1);
++	Tesselator::instance.vertex(x1, y1, z1);
++	Tesselator::instance.vertex(x0, y1, z1);
++	// Top (-Y)
++	Tesselator::instance.vertex(x0, y0, z0);
++	Tesselator::instance.vertex(x1, y0, z0);
++	Tesselator::instance.vertex(x1, y0, z1);
++	Tesselator::instance.vertex(x0, y0, z1);
++	// Bottom (+Y)
++	Tesselator::instance.vertex(x0, y1, z1);
++	Tesselator::instance.vertex(x1, y1, z1);
++	Tesselator::instance.vertex(x1, y1, z0);
++	Tesselator::instance.vertex(x0, y1, z0);
++	// Left (-X)
++	Tesselator::instance.vertex(x0, y0, z1);
++	Tesselator::instance.vertex(x0, y1, z1);
++	Tesselator::instance.vertex(x0, y1, z0);
++	Tesselator::instance.vertex(x0, y0, z0);
++	// Right (+X)
++	Tesselator::instance.vertex(x1, y0, z0);
++	Tesselator::instance.vertex(x1, y1, z0);
++	Tesselator::instance.vertex(x1, y1, z1);
++	Tesselator::instance.vertex(x1, y0, z1);
++	Tesselator::instance.draw(1);
++}
++
++// Grotesque "Mutation / Parasite" style deformed Boss model for Molten Pigman Lord (netherVariant == 1)
++struct MutantLordModel : Model {
++	ModelPart* pelvis;
++	ModelPart* rightThigh;
++	ModelPart* rightShin;
++	ModelPart* leftThigh;
++	ModelPart* leftShin;
++	ModelPart* torsoRoot;
++	ModelPart* spineSpikes[4];
++	ModelPart* mainNeck;
++	ModelPart* mainHead;
++	ModelPart* lowerJaw;
++	ModelPart* parasiteHead;
++	ModelPart* rightShoulder;
++	ModelPart* rightForearm;
++	ModelPart* leftUpperArm;
++	ModelPart* leftForearm;
++	ModelPart* backLimbR1;
++	ModelPart* backLimbR2;
++	ModelPart* backLimbR3;
++	ModelPart* backLimbL1;
++	ModelPart* backLimbL2;
++	ModelPart* backLimbL3;
++
++	ModelPart* makePart(int32_t u, int32_t v) {
++		ModelPart* p = new ModelPart(u, v, 64, 32);
++		p->setModel(this);
++		return p;
++	}
++
++	MutantLordModel() {
++		// 1. Sunken pelvis & reverse-bent crooked legs (feet meet y=24 ground)
++		pelvis = makePart(16, 16);
++		pelvis->addBox(-3.5f, -1.0f, -2.0f, 7, 4, 4);
++		pelvis->setPos(0.0f, 9.5f, 1.5f);
++
++		rightThigh = makePart(0, 16);
++		rightThigh->addBox(-2.0f, 0.0f, -2.0f, 4, 8, 4);
++		rightThigh->setPos(-3.4f, 11.2f, 1.2f);
++
++		rightShin = makePart(0, 16);
++		rightShin->addBox(-1.5f, 0.0f, -1.5f, 3, 7, 3);
++		rightShin->addBox(-2.0f, 5.4f, -3.6f, 4, 2, 5); // Splayed claw foot
++		rightShin->setPos(0.0f, 7.2f, 0.4f);
++		rightThigh->addChild(rightShin);
++
++		leftThigh = makePart(0, 16);
++		leftThigh->mirror = 1;
++		leftThigh->addBox(-2.0f, 0.0f, -2.0f, 4, 8, 4);
++		leftThigh->texOffs(0, 0)->addBox(-2.6f, 4.5f, -2.6f, 3, 3, 3); // Mutated knee tumor
++		leftThigh->setPos(3.4f, 11.2f, 1.2f);
++
++		leftShin = makePart(0, 16);
++		leftShin->mirror = 1;
++		leftShin->addBox(-1.5f, 0.0f, -1.5f, 3, 7, 3);
++		leftShin->addBox(-2.0f, 5.4f, -3.6f, 4, 2, 5); // Splayed claw foot
++		leftShin->setPos(0.0f, 7.2f, 0.4f);
++		leftThigh->addChild(leftShin);
++
++		// 2. Twisted hunched spine, bloated asymmetric chest, protruding ribs & hump tumor
++		torsoRoot = makePart(16, 16);
++		torsoRoot->setPos(0.0f, 10.2f, 1.5f);
++		torsoRoot->addBox(-3.0f, -6.5f, -2.0f, 6, 7, 4);           // Emaciated twisted waist
++		torsoRoot->addBox(-5.2f, -14.5f, -3.8f, 10, 9, 7);         // Bloated asymmetric upper chest
++		torsoRoot->texOffs(0, 0)->addBox(-6.4f, -17.5f, -0.8f, 8, 7, 7); // Swollen necrotic humpback tumor
++		// Protruding jagged ribs tearing out of the chest sides
++		torsoRoot->texOffs(0, 0)->addBox(-7.4f, -12.8f, -4.6f, 3, 2, 2);
++		torsoRoot->texOffs(0, 0)->addBox(-7.1f, -9.6f, -4.2f, 3, 2, 2);
++		torsoRoot->texOffs(0, 0)->addBox(4.2f, -12.2f, -4.6f, 3, 2, 2);
++		torsoRoot->texOffs(0, 0)->addBox(4.0f, -9.0f, -4.2f, 3, 2, 2);
++
++		// 4 Jagged ruptured spine spikes bursting out of the hunched back
++		float spikeY[4] = { -16.8f, -13.6f, -10.2f, -6.8f };
++		float spikeZ[4] = { 3.6f, 4.2f, 3.4f, 2.2f };
++		float spikeH[4] = { 6.0f, 5.5f, 4.5f, 3.5f };
++		for(int i = 0; i < 4; ++i) {
++			spineSpikes[i] = makePart(40, 16);
++			spineSpikes[i]->addBox(-1.0f, -spikeH[i], -1.0f, 2, (int32_t)spikeH[i], 2);
++			spineSpikes[i]->setPos((i & 1) ? 0.6f : -0.7f, spikeY[i], spikeZ[i]);
++			spineSpikes[i]->xRotAngle = -0.75f - 0.12f * i;
++			spineSpikes[i]->zRotAngle = (i & 1) ? -0.18f : 0.22f;
++			torsoRoot->addChild(spineSpikes[i]);
++		}
++
++		// 3. Stretched crooked neck + snapped twitching skull + hinged gaping lower jaw
++		mainNeck = makePart(16, 16);
++		mainNeck->addBox(-2.0f, -2.0f, -3.5f, 4, 4, 4);
++		mainNeck->setPos(-0.6f, -13.2f, -3.6f);
++		torsoRoot->addChild(mainNeck);
++
++		mainHead = makePart(0, 0);
++		mainHead->addBox(-4.5f, -6.5f, -5.5f, 9, 6, 8);             // Elongated rotting skull
++		mainHead->texOffs(40, 16)->addBox(-5.6f, -9.2f, -2.2f, 2, 5, 2); // Jagged bone horn growth
++		mainHead->texOffs(40, 16)->addBox(3.8f, -8.2f, -1.0f, 2, 4, 2);  // Asymmetric smaller horn
++		mainHead->setPos(0.0f, -1.2f, -3.2f);
++		mainNeck->addChild(mainHead);
++
++		lowerJaw = makePart(0, 6);
++		lowerJaw->addBox(-3.5f, 0.0f, -4.4f, 7, 3, 5); // Hinged gaping jaw
++		lowerJaw->setPos(0.0f, -0.5f, -1.0f);
++		mainHead->addChild(lowerJaw);
++
++		// 4. Parasitic second head bursting from the left shoulder hunch
++		parasiteHead = makePart(0, 0);
++		parasiteHead->addBox(-3.0f, -5.5f, -3.0f, 6, 6, 6);
++		parasiteHead->setPos(5.4f, -14.8f, -0.8f);
++		torsoRoot->addChild(parasiteHead);
++
++		// 5. Enormous asymmetric right mutant slam-arm with 3 jagged claws
++		rightShoulder = makePart(0, 0);
++		rightShoulder->addBox(-3.8f, -3.0f, -3.5f, 7, 7, 7);          // Bulbous shoulder mass
++		rightShoulder->texOffs(40, 16)->addBox(-2.6f, 3.2f, -2.5f, 5, 10, 5); // Thick upper arm
++		rightShoulder->setPos(-6.8f, -12.6f, -0.8f);
++		torsoRoot->addChild(rightShoulder);
++
++		rightForearm = makePart(38, 16);
++		rightForearm->addBox(-3.2f, -1.0f, -2.8f, 6, 11, 5); // Giant grotesque club forearm
++		rightForearm->texOffs(0, 0)->addBox(-3.0f, 9.8f, -3.2f, 2, 6, 2); // Outer claw
++		rightForearm->texOffs(0, 0)->addBox(-0.8f, 9.8f, -3.8f, 2, 7, 2); // Center long claw
++		rightForearm->texOffs(0, 0)->addBox(1.4f, 9.8f, -3.0f, 2, 5, 2);  // Inner claw
++		rightForearm->setPos(-0.2f, 12.6f, 0.0f);
++		rightShoulder->addChild(rightForearm);
++
++		// 6. Withered, elongated gnarled left arm
++		leftUpperArm = makePart(40, 16);
++		leftUpperArm->mirror = 1;
++		leftUpperArm->addBox(-1.5f, -1.0f, -1.5f, 3, 11, 3);
++		leftUpperArm->setPos(5.8f, -10.2f, -1.6f);
++		torsoRoot->addChild(leftUpperArm);
++
++		leftForearm = makePart(40, 16);
++		leftForearm->mirror = 1;
++		leftForearm->addBox(-1.5f, -1.0f, -1.5f, 3, 11, 3);
++		leftForearm->texOffs(0, 0)->addBox(-1.2f, 9.6f, -2.4f, 2, 5, 2); // Sickle talon 1
++		leftForearm->texOffs(0, 0)->addBox(0.5f, 9.6f, -1.4f, 1, 5, 2);  // Sickle talon 2
++		leftForearm->setPos(0.0f, 9.8f, 0.0f);
++		leftUpperArm->addChild(leftForearm);
++
++		// 7. Two towering 3-segment writhing parasitic back-scythes (signature 惊变 silhouette)
++		backLimbR1 = makePart(40, 16);
++		backLimbR1->addBox(-1.5f, -10.5f, -1.5f, 3, 11, 3);
++		backLimbR1->setPos(-4.2f, -13.5f, 3.2f);
++		torsoRoot->addChild(backLimbR1);
++
++		backLimbR2 = makePart(40, 16);
++		backLimbR2->addBox(-1.2f, -9.5f, -1.2f, 2, 10, 2);
++		backLimbR2->setPos(0.0f, -10.0f, 0.0f);
++		backLimbR1->addChild(backLimbR2);
++
++		backLimbR3 = makePart(0, 0);
++		backLimbR3->addBox(-1.0f, -8.8f, -1.0f, 2, 9, 2); // Sharp curved bone-scythe tip
++		backLimbR3->setPos(0.0f, -9.2f, 0.0f);
++		backLimbR2->addChild(backLimbR3);
++
++		backLimbL1 = makePart(40, 16);
++		backLimbL1->mirror = 1;
++		backLimbL1->addBox(-1.5f, -10.5f, -1.5f, 3, 11, 3);
++		backLimbL1->setPos(4.4f, -12.6f, 3.2f);
++		torsoRoot->addChild(backLimbL1);
++
++		backLimbL2 = makePart(40, 16);
++		backLimbL2->mirror = 1;
++		backLimbL2->addBox(-1.2f, -9.5f, -1.2f, 2, 10, 2);
++		backLimbL2->setPos(0.0f, -10.0f, 0.0f);
++		backLimbL1->addChild(backLimbL2);
++
++		backLimbL3 = makePart(0, 0);
++		backLimbL3->mirror = 1;
++		backLimbL3->addBox(-1.0f, -8.8f, -1.0f, 2, 9, 2);
++		backLimbL3->setPos(0.0f, -9.2f, 0.0f);
++		backLimbL2->addChild(backLimbL3);
++	}
++
++	virtual void setupAnim(float walkDist, float walkAmp, float age, float headYawDeg, float headPitchDeg, float) override {
++		float walkPhase = walkDist * 0.6662f;
++		float headYaw = headYawDeg * (3.1415926f / 180.0f);
++		float headPitch = headPitchDeg * (3.1415926f / 180.0f);
++		float atk = this->field_0;
++		float attackSwing = (atk > 0.0f) ? Mth::sin(atk * 3.1415926f) : 0.0f;
++
++		// Asymmetric heavy limping gait with reverse-bent shins
++		float rStride = Mth::cos(walkPhase) * walkAmp;
++		float lStride = Mth::cos(walkPhase + 3.1415926f) * walkAmp;
++		rightThigh->xRotAngle = -0.32f + rStride * 1.05f;
++		rightThigh->zRotAngle = 0.08f;
++		rightShin->xRotAngle = 0.56f + (rStride < 0.0f ? -rStride * 0.45f : 0.0f);
++
++		leftThigh->xRotAngle = -0.24f + lStride * 0.90f;
++		leftThigh->zRotAngle = -0.10f;
++		leftShin->xRotAngle = 0.48f + (lStride < 0.0f ? -lStride * 0.40f : 0.0f);
++
++		// Deep predatory forward hunch + lopsided sway
++		torsoRoot->xRotAngle = 0.46f + Mth::sin(age * 0.08f) * 0.06f + attackSwing * 0.25f;
++		torsoRoot->zRotAngle = 0.14f + rStride * 0.10f;
++		torsoRoot->yRotAngle = -0.09f + Mth::sin(age * 0.05f) * 0.05f;
++
++		// Creepy erratic horror-movie head spasms (sudden jerky twitches every ~3.5s)
++		float sp1 = fmodf(age * 0.05f, 3.7f);
++		float spasmMain = (sp1 < 0.38f) ? Mth::sin(age * 2.8f) * 0.34f : 0.0f;
++		float sp2 = fmodf(age * 0.05f + 1.85f, 4.3f);
++		float spasmPara = (sp2 < 0.42f) ? Mth::sin(age * 3.2f) * 0.40f : 0.0f;
++
++		// Main snapped head + chattering gaping lower jaw
++		mainHead->yRotAngle = headYaw * 0.75f + spasmMain * 0.45f;
++		mainHead->xRotAngle = headPitch * 0.55f - 0.38f;
++		mainHead->zRotAngle = 0.44f + spasmMain;
++
++		float jawChatter = 0.30f + 0.14f * fabsf(Mth::sin(age * 0.22f)) + attackSwing * 0.48f;
++		if(spasmMain != 0.0f) jawChatter += 0.22f;
++		lowerJaw->xRotAngle = jawChatter;
++
++		// Parasitic shoulder head twitching out of phase
++		parasiteHead->yRotAngle = -0.45f + headYaw * 0.45f + spasmPara * 0.55f;
++		parasiteHead->xRotAngle = -0.34f + Mth::sin(age * 0.13f) * 0.14f;
++		parasiteHead->zRotAngle = -0.58f + spasmPara;
++
++		// Giant mutated right slam-arm
++		rightShoulder->xRotAngle = -0.52f + lStride * 0.85f - attackSwing * 1.45f;
++		rightShoulder->zRotAngle = 0.20f + Mth::sin(age * 0.09f) * 0.06f;
++		rightShoulder->yRotAngle = -0.10f;
++		rightForearm->xRotAngle = -0.45f - attackSwing * 0.40f;
++
++		// Withered crooked left arm reaching forward hungrily
++		leftUpperArm->xRotAngle = -0.92f + rStride * 0.72f + Mth::sin(age * 0.21f) * 0.08f;
++		leftUpperArm->zRotAngle = -0.24f;
++		leftUpperArm->yRotAngle = 0.16f;
++		leftForearm->xRotAngle = -0.68f + Mth::sin(age * 0.17f) * 0.10f;
++
++		// Two writhing parasitic back-scythes arching menacingly over the Boss
++		float writheR = Mth::sin(age * 0.11f);
++		float writheL = Mth::cos(age * 0.13f + 1.2f);
++		backLimbR1->xRotAngle = -0.42f + writheR * 0.12f;
++		backLimbR1->zRotAngle = 0.52f + Mth::cos(age * 0.09f) * 0.10f;
++		backLimbR2->xRotAngle = 1.18f + writheR * 0.16f + attackSwing * 0.35f;
++		backLimbR2->zRotAngle = -0.22f;
++		backLimbR3->xRotAngle = 0.88f + Mth::sin(age * 0.19f) * 0.14f + attackSwing * 0.55f;
++
++		backLimbL1->xRotAngle = -0.36f + writheL * 0.13f;
++		backLimbL1->zRotAngle = -0.48f + Mth::sin(age * 0.10f) * 0.10f;
++		backLimbL2->xRotAngle = 1.08f + writheL * 0.16f + attackSwing * 0.30f;
++		backLimbL2->zRotAngle = 0.24f;
++		backLimbL3->xRotAngle = 0.82f + Mth::cos(age * 0.21f) * 0.15f + attackSwing * 0.50f;
++	}
++
++	virtual void render(Entity*, float walkDist, float walkAmp, float age, float headYawDeg, float headPitchDeg, float s) override {
++		this->setupAnim(walkDist, walkAmp, age, headYawDeg, headPitchDeg, s);
++		pelvis->render(s);
++		rightThigh->render(s);
++		leftThigh->render(s);
++		torsoRoot->render(s);
++	}
++
++	void renderEmissives(float age, float s, bool isFancy) {
++		glEnable(GL_BLEND);
++		DisableState vTex(GL_TEXTURE_2D);
++		DisableState vLit(isFancy ? GL_LIGHTING : 0);
++		DisableState vCull(GL_CULL_FACE);
++
++		float pulse = 0.5f + 0.5f * Mth::sin(age * 0.20f);
++
++		glPushMatrix();
++		torsoRoot->translateTo(s);
++
++		// Glowing molten heart/core exposed inside the ruptured ribcage
++		glColor4f(1.0f, 0.20f + 0.20f * pulse, 0.04f, 0.92f);
++		drawSolidUnitBox(-2.8f * s, -12.6f * s, -4.05f * s, 2.6f * s, -7.4f * s, -3.55f * s);
++		glColor4f(1.0f, 0.72f, 0.18f, 0.95f);
++		drawSolidUnitBox(-1.3f * s, -11.2f * s, -4.12f * s, 1.1f * s, -8.8f * s, -3.95f * s);
++
++		// Main snapped head: asymmetric piercing glowing crimson eyes + fiery maw
++		glPushMatrix();
++		mainNeck->translateTo(s);
++		mainHead->translateTo(s);
++
++		glColor4f(1.0f, 0.12f, 0.03f, 1.0f);
++		drawSolidUnitBox(-3.6f * s, -4.5f * s, -5.66f * s, -1.2f * s, -3.1f * s, -5.44f * s); // Right eye socket
++		drawSolidUnitBox(0.9f * s, -5.0f * s, -5.66f * s, 3.7f * s, -3.2f * s, -5.44f * s);   // Mutated larger left eye
++		// Bright molten pupils
++		glColor4f(1.0f, 0.88f, 0.35f, 1.0f);
++		drawSolidUnitBox(-2.6f * s, -4.1f * s, -5.72f * s, -1.8f * s, -3.4f * s, -5.62f * s);
++		drawSolidUnitBox(1.8f * s, -4.5f * s, -5.72f * s, 2.8f * s, -3.6f * s, -5.62f * s);
++		// Eerie glowing throat inside the gaping mouth
++		glColor4f(0.95f, 0.15f, 0.04f, 0.90f);
++		drawSolidUnitBox(-2.6f * s, -1.3f * s, -5.42f * s, 2.6f * s, -0.3f * s, -4.60f * s);
++		glPopMatrix();
++
++		// Parasitic shoulder head: two glowing blood-red eyes
++		glPushMatrix();
++		parasiteHead->translateTo(s);
++		glColor4f(1.0f, 0.10f, 0.03f, 1.0f);
++		drawSolidUnitBox(-2.3f * s, -3.6f * s, -3.16f * s, -0.6f * s, -2.5f * s, -2.96f * s);
++		drawSolidUnitBox(0.6f * s, -4.0f * s, -3.16f * s, 2.3f * s, -2.7f * s, -2.96f * s);
++		glColor4f(1.0f, 0.80f, 0.25f, 1.0f);
++		drawSolidUnitBox(-1.7f * s, -3.3f * s, -3.22f * s, -1.1f * s, -2.8f * s, -3.12f * s);
++		drawSolidUnitBox(1.2f * s, -3.6f * s, -3.22f * s, 1.8f * s, -3.0f * s, -3.12f * s);
++		glPopMatrix();
++
++		glPopMatrix();
++		glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
++		glDisable(GL_BLEND);
++	}
++};
++
++static MutantLordModel* getMutantLordModel() {
++	static MutantLordModel* s_instance = nullptr;
++	if(!s_instance) {
++		s_instance = new MutantLordModel();
++	}
++	return s_instance;
++}
++
++// ---------------------------------------------------------------------------
++// Nether Variant 2: Charred Skeleton (Horned Wither-style Obsidian Archer + Flame Bow)
++// ---------------------------------------------------------------------------
++struct CharredSkeletonModel : Model {
++	ModelPart* pelvis;
++	ModelPart* rightLeg;
++	ModelPart* leftLeg;
++	ModelPart* torso;
++	ModelPart* head;
++	ModelPart* rightArm;
++	ModelPart* leftArm;
++	ModelPart* bowGroup;
++
++	ModelPart* makePart(int32_t u, int32_t v) {
++		ModelPart* p = new ModelPart(u, v, 64, 32);
++		p->setModel(this);
++		return p;
++	}
++
++	CharredSkeletonModel() {
++		pelvis = makePart(16, 16);
++		pelvis->addBox(-3.5f, -1.0f, -1.8f, 7, 3, 4);
++		pelvis->setPos(0.0f, 11.5f, 0.0f);
++
++		rightLeg = makePart(0, 16);
++		rightLeg->addBox(-1.0f, 0.0f, -1.0f, 2, 12, 2);
++		rightLeg->texOffs(40, 16)->addBox(-1.6f, 6.0f, 0.4f, 1, 3, 2); // Ankle bone spur
++		rightLeg->setPos(-2.2f, 12.0f, 0.0f);
++
++		leftLeg = makePart(0, 16);
++		leftLeg->mirror = 1;
++		leftLeg->addBox(-1.0f, 0.0f, -1.0f, 2, 12, 2);
++		leftLeg->texOffs(40, 16)->addBox(0.6f, 6.0f, 0.4f, 1, 3, 2);
++		leftLeg->setPos(2.2f, 12.0f, 0.0f);
++
++		torso = makePart(16, 16);
++		torso->setPos(0.0f, 11.5f, 0.0f);
++		torso->addBox(-1.5f, -12.0f, -1.2f, 3, 12, 3);  // Gaunt charred spine
++		torso->addBox(-4.2f, -11.2f, -2.2f, 8, 2, 4);   // Upper ribcage
++		torso->addBox(-3.8f, -8.2f, -2.0f, 8, 2, 4);    // Mid ribcage
++		torso->addBox(-3.2f, -5.2f, -1.8f, 6, 2, 3);    // Lower ribcage
++		// Jagged twin bone shoulder pauldrons + upward dorsal spikes
++		torso->texOffs(0, 0)->addBox(-7.4f, -13.0f, -2.6f, 4, 3, 5);
++		torso->texOffs(40, 16)->addBox(-7.8f, -16.2f, -1.0f, 2, 4, 2);
++		torso->texOffs(0, 0)->addBox(3.4f, -13.0f, -2.6f, 4, 3, 5);
++		torso->texOffs(40, 16)->addBox(5.8f, -16.2f, -1.0f, 2, 4, 2);
++		torso->texOffs(40, 16)->addBox(-1.0f, -14.2f, 1.8f, 2, 4, 2);
++		torso->texOffs(40, 16)->addBox(-1.0f, -9.8f, 2.0f, 2, 3, 2);
++
++		head = makePart(0, 0);
++		head->addBox(-4.0f, -8.2f, -4.0f, 8, 8, 8);
++		// Twin swept-back jagged demon/wither horns
++		head->texOffs(40, 16)->addBox(-5.2f, -12.2f, -1.6f, 2, 5, 2);
++		head->texOffs(40, 16)->addBox(-6.0f, -15.0f, 0.0f, 2, 4, 2);
++		head->texOffs(40, 16)->addBox(3.2f, -12.2f, -1.6f, 2, 5, 2);
++		head->texOffs(40, 16)->addBox(4.0f, -15.0f, 0.0f, 2, 4, 2);
++		head->setPos(0.0f, -12.0f, -0.5f);
++		torso->addChild(head);
++
++		rightArm = makePart(40, 16);
++		rightArm->addBox(-1.0f, -1.0f, -1.0f, 2, 12, 2);
++		rightArm->setPos(-5.2f, -10.5f, 0.0f);
++		torso->addChild(rightArm);
++
++		leftArm = makePart(40, 16);
++		leftArm->mirror = 1;
++		leftArm->addBox(-1.0f, -1.0f, -1.0f, 2, 12, 2);
++		leftArm->setPos(5.2f, -10.5f, 0.0f);
++		torso->addChild(leftArm);
++
++		// Integrated obsidian recurve bow held in left hand
++		bowGroup = makePart(16, 16);
++		bowGroup->addBox(-0.8f, -2.5f, -1.5f, 2, 5, 2);   // Riser
++		bowGroup->addBox(-0.6f, -7.2f, -0.3f, 1, 5, 2);   // Upper limb
++		bowGroup->addBox(-0.6f, 2.2f, -0.3f, 1, 5, 2);    // Lower limb
++		bowGroup->addBox(-0.4f, -0.4f, -6.5f, 1, 1, 8);   // Nocked charred arrow shaft
++		bowGroup->setPos(0.0f, 10.2f, -1.5f);
++		leftArm->addChild(bowGroup);
++	}
++
++	virtual void setupAnim(float walkDist, float walkAmp, float age, float headYawDeg, float headPitchDeg, float) override {
++		float walkPhase = walkDist * 0.6662f;
++		float headYaw = headYawDeg * (3.1415926f / 180.0f);
++		float headPitch = headPitchDeg * (3.1415926f / 180.0f);
++		float stride = Mth::cos(walkPhase) * walkAmp;
++
++		rightLeg->xRotAngle = stride * 1.15f;
++		leftLeg->xRotAngle = -stride * 1.15f;
++		torso->xRotAngle = 0.08f + Mth::sin(age * 0.07f) * 0.03f;
++		head->yRotAngle = headYaw;
++		head->xRotAngle = headPitch - 0.06f;
++
++		// Aiming bow stance
++		leftArm->xRotAngle = -1.48f + headPitch * 0.7f + Mth::sin(age * 0.09f) * 0.04f;
++		leftArm->yRotAngle = 0.22f + headYaw * 0.65f;
++		leftArm->zRotAngle = -0.08f;
++
++		rightArm->xRotAngle = -1.36f + headPitch * 0.7f + Mth::cos(age * 0.11f) * 0.05f;
++		rightArm->yRotAngle = -0.38f + headYaw * 0.65f;
++		rightArm->zRotAngle = 0.10f;
++	}
++
++	virtual void render(Entity*, float walkDist, float walkAmp, float age, float headYawDeg, float headPitchDeg, float s) override {
++		this->setupAnim(walkDist, walkAmp, age, headYawDeg, headPitchDeg, s);
++		pelvis->render(s);
++		rightLeg->render(s);
++		leftLeg->render(s);
++		torso->render(s);
++	}
++
++	void renderEmissives(float age, float s, bool isFancy) {
++		glEnable(GL_BLEND);
++		DisableState vTex(GL_TEXTURE_2D);
++		DisableState vLit(isFancy ? GL_LIGHTING : 0);
++		DisableState vCull(GL_CULL_FACE);
++
++		float pulse = 0.5f + 0.5f * Mth::sin(age * 0.24f);
++		glPushMatrix();
++		torso->translateTo(s);
++
++		// Glowing ember core inside charred ribcage
++		glColor4f(1.0f, 0.28f + 0.22f * pulse, 0.05f, 0.92f);
++		drawSolidUnitBox(-1.8f * s, -9.8f * s, -1.5f * s, 1.8f * s, -6.4f * s, 1.2f * s);
++
++		// Piercing ember eyes
++		glPushMatrix();
++		head->translateTo(s);
++		glColor4f(1.0f, 0.35f, 0.05f, 1.0f);
++		drawSolidUnitBox(-3.1f * s, -4.9f * s, -4.16f * s, -1.0f * s, -3.4f * s, -3.96f * s);
++		drawSolidUnitBox(1.0f * s, -4.9f * s, -4.16f * s, 3.1f * s, -3.4f * s, -3.96f * s);
++		glColor4f(1.0f, 0.92f, 0.45f, 1.0f);
++		drawSolidUnitBox(-2.3f * s, -4.5f * s, -4.22f * s, -1.6f * s, -3.8f * s, -4.12f * s);
++		drawSolidUnitBox(1.6f * s, -4.5f * s, -4.22f * s, 2.3f * s, -3.8f * s, -4.12f * s);
++		glPopMatrix();
++
++		// Flaming arrow tip on the bow
++		glPushMatrix();
++		leftArm->translateTo(s);
++		bowGroup->translateTo(s);
++		glColor4f(1.0f, 0.58f + 0.28f * pulse, 0.08f, 0.95f);
++		drawSolidUnitBox(-1.1f * s, -1.1f * s, -7.8f * s, 1.1f * s, 1.1f * s, -5.8f * s);
++		glPopMatrix();
++
++		glPopMatrix();
++		glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
++		glDisable(GL_BLEND);
++	}
++};
++
++// ---------------------------------------------------------------------------
++// Nether Variant 3: Sulfur Creeper (Crystal-Spiked Volcanic Stalker)
++// ---------------------------------------------------------------------------
++struct SulfurCreeperModel : Model {
++	ModelPart* torso;
++	ModelPart* head;
++	ModelPart* legFR;
++	ModelPart* legFL;
++	ModelPart* legBR;
++	ModelPart* legBL;
++
++	ModelPart* makePart(int32_t u, int32_t v) {
++		ModelPart* p = new ModelPart(u, v, 64, 32);
++		p->setModel(this);
++		return p;
++	}
++
++	SulfurCreeperModel() {
++		torso = makePart(16, 16);
++		torso->setPos(0.0f, 16.5f, 0.0f);
++		torso->addBox(-4.0f, -11.5f, -2.5f, 8, 12, 5);            // Core volcanic torso
++		torso->texOffs(0, 0)->addBox(-3.6f, -8.5f, -4.3f, 7, 7, 3); // Swollen bulging sulfur sack
++		// 6 jagged volcanic crystal dorsal spikes erupting from back & shoulders
++		torso->texOffs(0, 16)->addBox(-3.2f, -14.2f, 2.0f, 2, 5, 2);
++		torso->texOffs(0, 16)->addBox(1.2f, -14.2f, 2.0f, 2, 5, 2);
++		torso->texOffs(0, 16)->addBox(-2.8f, -10.5f, 2.4f, 2, 4, 3);
++		torso->texOffs(0, 16)->addBox(0.8f, -10.5f, 2.4f, 2, 4, 3);
++		torso->texOffs(0, 16)->addBox(-5.6f, -11.8f, -0.8f, 2, 4, 2);
++		torso->texOffs(0, 16)->addBox(3.6f, -11.8f, -0.8f, 2, 4, 2);
++
++		head = makePart(0, 0);
++		head->addBox(-4.0f, -8.0f, -4.0f, 8, 8, 8);
++		// 3 jagged volcanic crown crystals
++		head->texOffs(0, 16)->addBox(-1.0f, -11.6f, -0.8f, 2, 4, 2);
++		head->texOffs(0, 16)->addBox(-4.4f, -10.4f, 0.2f, 2, 3, 2);
++		head->texOffs(0, 16)->addBox(2.4f, -10.4f, 0.2f, 2, 3, 2);
++		head->setPos(0.0f, -11.5f, -1.0f);
++		torso->addChild(head);
++
++		// 4 splayed predatory legs with clawed feet meeting y=24
++		legFR = makePart(0, 16);
++		legFR->addBox(-2.0f, 0.0f, -2.0f, 4, 7, 4);
++		legFR->setPos(-3.1f, 17.0f, -3.5f);
++
++		legFL = makePart(0, 16);
++		legFL->mirror = 1;
++		legFL->addBox(-2.0f, 0.0f, -2.0f, 4, 7, 4);
++		legFL->setPos(3.1f, 17.0f, -3.5f);
++
++		legBR = makePart(0, 16);
++		legBR->addBox(-2.0f, 0.0f, -2.0f, 4, 7, 4);
++		legBR->setPos(-3.1f, 17.0f, 3.6f);
++
++		legBL = makePart(0, 16);
++		legBL->mirror = 1;
++		legBL->addBox(-2.0f, 0.0f, -2.0f, 4, 7, 4);
++		legBL->setPos(3.1f, 17.0f, 3.6f);
++	}
++
++	virtual void setupAnim(float walkDist, float walkAmp, float age, float headYawDeg, float headPitchDeg, float) override {
++		float walkPhase = walkDist * 0.6662f;
++		float headYaw = headYawDeg * (3.1415926f / 180.0f);
++		float headPitch = headPitchDeg * (3.1415926f / 180.0f);
++		float stride = Mth::cos(walkPhase) * 1.35f * walkAmp;
++
++		torso->xRotAngle = 0.16f + Mth::sin(age * 0.12f) * 0.04f;
++		head->yRotAngle = headYaw;
++		head->xRotAngle = headPitch - 0.14f;
++
++		legFR->xRotAngle = -stride;
++		legBL->xRotAngle = -stride;
++		legFL->xRotAngle = stride;
++		legBR->xRotAngle = stride;
++
++		legFR->zRotAngle = 0.16f;
++		legBR->zRotAngle = 0.16f;
++		legFL->zRotAngle = -0.16f;
++		legBL->zRotAngle = -0.16f;
++	}
++
++	virtual void render(Entity*, float walkDist, float walkAmp, float age, float headYawDeg, float headPitchDeg, float s) override {
++		this->setupAnim(walkDist, walkAmp, age, headYawDeg, headPitchDeg, s);
++		torso->render(s);
++		legFR->render(s);
++		legFL->render(s);
++		legBR->render(s);
++		legBL->render(s);
++	}
++
++	void renderEmissives(float age, float s, bool isFancy) {
++		glEnable(GL_BLEND);
++		DisableState vTex(GL_TEXTURE_2D);
++		DisableState vLit(isFancy ? GL_LIGHTING : 0);
++		DisableState vCull(GL_CULL_FACE);
++
++		float pulse = 0.5f + 0.5f * Mth::sin(age * 0.30f);
++		glPushMatrix();
++		torso->translateTo(s);
++
++		// Glowing sulfur magma veins on swollen belly & crystal spike tips
++		glColor4f(1.0f, 0.55f + 0.30f * pulse, 0.06f, 0.94f);
++		drawSolidUnitBox(-2.2f * s, -7.2f * s, -4.42f * s, 2.2f * s, -3.0f * s, -4.22f * s);
++		glColor4f(1.0f, 0.90f, 0.25f, 0.95f);
++		drawSolidUnitBox(-0.9f * s, -6.2f * s, -4.48f * s, 0.9f * s, -4.0f * s, -4.34f * s);
++		// Glowing dorsal crystal tips
++		glColor4f(1.0f, 0.45f + 0.30f * pulse, 0.05f, 0.90f);
++		drawSolidUnitBox(-3.3f * s, -14.5f * s, 1.9f * s, -1.1f * s, -12.6f * s, 4.1f * s);
++		drawSolidUnitBox(1.1f * s, -14.5f * s, 1.9f * s, 3.3f * s, -12.6f * s, 4.1f * s);
++
++		// Incandescent eyes + frowning lava mouth
++		glPushMatrix();
++		head->translateTo(s);
++		glColor4f(1.0f, 0.88f, 0.18f, 1.0f);
++		drawSolidUnitBox(-3.1f * s, -6.0f * s, -4.16f * s, -1.0f * s, -4.0f * s, -3.96f * s);
++		drawSolidUnitBox(1.0f * s, -6.0f * s, -4.16f * s, 3.1f * s, -4.0f * s, -3.96f * s);
++		glColor4f(1.0f, 0.32f + 0.20f * pulse, 0.04f, 0.95f);
++		drawSolidUnitBox(-1.6f * s, -3.6f * s, -4.14f * s, 1.6f * s, -1.5f * s, -3.96f * s);
++		glPopMatrix();
++
++		glPopMatrix();
++		glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
++		glDisable(GL_BLEND);
++	}
++};
++
++// ---------------------------------------------------------------------------
++// Nether Variant 4: Nether Pigman Brute (Tusked Armored Warrior + Molten Cleaver)
++// ---------------------------------------------------------------------------
++struct NetherPigmanModel : Model {
++	ModelPart* rightLeg;
++	ModelPart* leftLeg;
++	ModelPart* torso;
++	ModelPart* head;
++	ModelPart* rightArm;
++	ModelPart* cleaver;
++	ModelPart* leftArm;
++
++	ModelPart* makePart(int32_t u, int32_t v) {
++		ModelPart* p = new ModelPart(u, v, 64, 32);
++		p->setModel(this);
++		return p;
++	}
++
++	NetherPigmanModel() {
++		rightLeg = makePart(0, 16);
++		rightLeg->addBox(-2.2f, 0.0f, -2.2f, 4, 12, 4);
++		rightLeg->texOffs(16, 16)->addBox(-2.6f, 4.0f, -2.8f, 5, 3, 2); // Knee guard
++		rightLeg->setPos(-2.4f, 12.0f, 0.0f);
++
++		leftLeg = makePart(0, 16);
++		leftLeg->mirror = 1;
++		leftLeg->addBox(-2.2f, 0.0f, -2.2f, 4, 12, 4);
++		leftLeg->texOffs(16, 16)->addBox(-2.4f, 4.0f, -2.8f, 5, 3, 2);
++		leftLeg->setPos(2.4f, 12.0f, 0.0f);
++
++		torso = makePart(16, 16);
++		torso->setPos(0.0f, 12.0f, 0.0f);
++		torso->addBox(-4.8f, -12.0f, -2.6f, 10, 12, 5);                // Broad hulking torso
++		torso->texOffs(0, 0)->addBox(4.0f, -13.2f, -3.2f, 4, 5, 6);    // Heavy asymmetric left pauldron
++		torso->texOffs(40, 16)->addBox(5.6f, -15.8f, -1.0f, 2, 3, 2);  // Pauldron spike
++		torso->texOffs(0, 0)->addBox(-1.5f, -11.2f, 2.2f, 3, 3, 2);    // Upper back armor ridge
++		torso->texOffs(0, 0)->addBox(-1.2f, -7.2f, 2.0f, 2, 3, 2);     // Mid back armor ridge
++
++		head = makePart(0, 0);
++		head->addBox(-4.0f, -8.0f, -4.0f, 8, 8, 8);
++		head->addBox(-2.0f, -3.6f, -5.6f, 4, 3, 2);                    // Protruding boar snout
++		head->texOffs(40, 16)->addBox(-3.0f, -5.6f, -6.2f, 1, 3, 1);   // Left curved ivory tusk
++		head->texOffs(40, 16)->addBox(2.0f, -5.6f, -6.2f, 1, 3, 1);    // Right curved ivory tusk
++		head->texOffs(40, 16)->addBox(-4.8f, -10.2f, -2.5f, 2, 3, 2);  // Brow horn R
++		head->texOffs(40, 16)->addBox(2.8f, -10.2f, -2.5f, 2, 3, 2);   // Brow horn L
++		head->texOffs(0, 0)->addBox(-5.2f, -6.0f, -1.0f, 1, 4, 3);     // Floppy ear R
++		head->texOffs(0, 0)->addBox(4.2f, -6.0f, -1.0f, 1, 4, 3);      // Floppy ear L
++		head->setPos(0.0f, -12.0f, -0.6f);
++		torso->addChild(head);
++
++		leftArm = makePart(40, 16);
++		leftArm->mirror = 1;
++		leftArm->addBox(-2.0f, -1.5f, -2.0f, 4, 12, 4);
++		leftArm->texOffs(16, 16)->addBox(-2.4f, 6.0f, -2.4f, 5, 4, 5); // Spiked bracer
++		leftArm->setPos(6.6f, -10.2f, 0.0f);
++		torso->addChild(leftArm);
++
++		rightArm = makePart(40, 16);
++		rightArm->addBox(-2.0f, -1.5f, -2.0f, 4, 12, 4);
++		rightArm->setPos(-6.6f, -10.2f, 0.0f);
++		torso->addChild(rightArm);
++
++		// Integrated massive volcanic greataxe / cleaver
++		cleaver = makePart(16, 16);
++		cleaver->addBox(-0.8f, -1.5f, -10.5f, 2, 2, 14);               // Heavy shaft
++		cleaver->texOffs(0, 0)->addBox(-1.0f, -0.5f, -12.0f, 2, 6, 7); // Broad dark cleaver blade
++		cleaver->setPos(0.0f, 9.6f, -0.8f);
++		rightArm->addChild(cleaver);
++	}
++
++	virtual void setupAnim(float walkDist, float walkAmp, float age, float headYawDeg, float headPitchDeg, float) override {
++		float walkPhase = walkDist * 0.6662f;
++		float headYaw = headYawDeg * (3.1415926f / 180.0f);
++		float headPitch = headPitchDeg * (3.1415926f / 180.0f);
++		float atk = this->field_0;
++		float attackSwing = (atk > 0.0f) ? Mth::sin(atk * 3.1415926f) : 0.0f;
++		float stride = Mth::cos(walkPhase) * walkAmp;
++
++		rightLeg->xRotAngle = stride * 1.1f;
++		leftLeg->xRotAngle = -stride * 1.1f;
++		torso->xRotAngle = 0.14f + attackSwing * 0.22f;
++		head->yRotAngle = headYaw;
++		head->xRotAngle = headPitch - 0.12f;
++
++		leftArm->xRotAngle = -0.35f + stride * 0.85f;
++		leftArm->zRotAngle = -0.10f;
++
++		rightArm->xRotAngle = -0.78f - stride * 0.70f - attackSwing * 1.55f + Mth::sin(age * 0.08f) * 0.05f;
++		rightArm->zRotAngle = 0.12f;
++	}
++
++	virtual void render(Entity*, float walkDist, float walkAmp, float age, float headYawDeg, float headPitchDeg, float s) override {
++		this->setupAnim(walkDist, walkAmp, age, headYawDeg, headPitchDeg, s);
++		rightLeg->render(s);
++		leftLeg->render(s);
++		torso->render(s);
++	}
++
++	void renderEmissives(float age, float s, bool isFancy) {
++		glEnable(GL_BLEND);
++		DisableState vTex(GL_TEXTURE_2D);
++		DisableState vLit(isFancy ? GL_LIGHTING : 0);
++		DisableState vCull(GL_CULL_FACE);
++
++		float pulse = 0.5f + 0.5f * Mth::sin(age * 0.22f);
++		glPushMatrix();
++		torso->translateTo(s);
++
++		// Glowing magma eyes
++		glPushMatrix();
++		head->translateTo(s);
++		glColor4f(1.0f, 0.22f, 0.04f, 1.0f);
++		drawSolidUnitBox(-3.1f * s, -5.0f * s, -4.16f * s, -1.1f * s, -3.7f * s, -3.96f * s);
++		drawSolidUnitBox(1.1f * s, -5.0f * s, -4.16f * s, 3.1f * s, -3.7f * s, -3.96f * s);
++		glColor4f(1.0f, 0.86f, 0.26f, 1.0f);
++		drawSolidUnitBox(-2.4f * s, -4.6f * s, -4.22f * s, -1.7f * s, -4.0f * s, -4.12f * s);
++		drawSolidUnitBox(1.7f * s, -4.6f * s, -4.22f * s, 2.4f * s, -4.0f * s, -4.12f * s);
++		glPopMatrix();
++
++		// White-hot / molten orange cutting edge on the cleaver
++		glPushMatrix();
++		rightArm->translateTo(s);
++		cleaver->translateTo(s);
++		glColor4f(1.0f, 0.42f + 0.26f * pulse, 0.06f, 0.96f);
++		drawSolidUnitBox(-1.12f * s, 4.6f * s, -12.3f * s, 1.12f * s, 6.2f * s, -4.9f * s);
++		glPopMatrix();
++
++		glPopMatrix();
++		glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
++		glDisable(GL_BLEND);
++	}
++};
++
++// ---------------------------------------------------------------------------
++// Nether Variant 5: Cinder Zombie (Hunched Scorched Ash-Walker with Asymmetric Claws)
++// ---------------------------------------------------------------------------
++struct CinderZombieModel : Model {
++	ModelPart* rightLeg;
++	ModelPart* leftLeg;
++	ModelPart* torso;
++	ModelPart* head;
++	ModelPart* rightArm;
++	ModelPart* leftArm;
++
++	ModelPart* makePart(int32_t u, int32_t v) {
++		ModelPart* p = new ModelPart(u, v, 64, 32);
++		p->setModel(this);
++		return p;
++	}
++
++	CinderZombieModel() {
++		rightLeg = makePart(0, 16);
++		rightLeg->addBox(-2.0f, 0.0f, -2.0f, 4, 12, 4);
++		rightLeg->setPos(-2.0f, 12.0f, 0.0f);
++
++		leftLeg = makePart(0, 16);
++		leftLeg->mirror = 1;
++		leftLeg->addBox(-2.0f, 0.0f, -2.0f, 4, 12, 4);
++		leftLeg->setPos(2.0f, 12.0f, 0.5f);
++
++		torso = makePart(16, 16);
++		torso->setPos(0.0f, 12.0f, 0.6f);
++		torso->addBox(-4.0f, -12.0f, -2.0f, 8, 12, 4);                // Scorched torso
++		torso->texOffs(0, 0)->addBox(-0.6f, -13.6f, 1.0f, 6, 7, 4);   // Asymmetric smoldering back-hump
++		// 3 protruding charred ribs tearing out of the left side
++		torso->texOffs(40, 16)->addBox(-5.6f, -10.2f, -2.6f, 2, 1, 2);
++		torso->texOffs(40, 16)->addBox(-5.4f, -8.0f, -2.4f, 2, 1, 2);
++		torso->texOffs(40, 16)->addBox(-5.2f, -5.8f, -2.2f, 2, 1, 2);
++
++		head = makePart(0, 0);
++		head->addBox(-4.0f, -8.0f, -4.0f, 8, 8, 8);
++		head->texOffs(40, 16)->addBox(1.8f, -11.4f, -3.2f, 2, 4, 2);  // Broken volcanic forehead horn
++		head->setPos(-0.4f, -12.0f, -0.8f);
++		torso->addChild(head);
++
++		// Raised predatory clawed right arm
++		rightArm = makePart(40, 16);
++		rightArm->addBox(-1.5f, -1.0f, -1.5f, 3, 11, 3);
++		rightArm->texOffs(0, 0)->addBox(-1.6f, 9.6f, -2.4f, 1, 4, 1);
++		rightArm->texOffs(0, 0)->addBox(0.0f, 9.8f, -2.8f, 1, 5, 1);
++		rightArm->texOffs(0, 0)->addBox(1.2f, 9.4f, -2.2f, 1, 3, 1);
++		rightArm->setPos(-5.4f, -10.4f, -0.4f);
++		torso->addChild(rightArm);
++
++		// Elongated dragging gaunt left arm
++		leftArm = makePart(40, 16);
++		leftArm->mirror = 1;
++		leftArm->addBox(-1.5f, -1.0f, -1.5f, 3, 14, 3);
++		leftArm->texOffs(0, 0)->addBox(-1.2f, 12.6f, -2.2f, 1, 4, 1);
++		leftArm->texOffs(0, 0)->addBox(0.4f, 12.6f, -2.0f, 1, 4, 1);
++		leftArm->setPos(5.2f, -9.8f, 0.2f);
++		torso->addChild(leftArm);
++	}
++
++	virtual void setupAnim(float walkDist, float walkAmp, float age, float headYawDeg, float headPitchDeg, float) override {
++		float walkPhase = walkDist * 0.6662f;
++		float headYaw = headYawDeg * (3.1415926f / 180.0f);
++		float headPitch = headPitchDeg * (3.1415926f / 180.0f);
++		float atk = this->field_0;
++		float attackSwing = (atk > 0.0f) ? Mth::sin(atk * 3.1415926f) : 0.0f;
++		float stride = Mth::cos(walkPhase) * walkAmp;
++
++		rightLeg->xRotAngle = stride * 1.15f;
++		leftLeg->xRotAngle = -stride * 0.78f + 0.14f; // Limping drag leg
++
++		torso->xRotAngle = 0.28f + Mth::sin(age * 0.10f) * 0.05f + attackSwing * 0.20f;
++		torso->zRotAngle = 0.10f + stride * 0.07f;
++
++		head->yRotAngle = headYaw * 0.85f;
++		head->xRotAngle = headPitch - 0.22f;
++		head->zRotAngle = 0.24f + Mth::sin(age * 0.17f) * 0.06f;
++
++		rightArm->xRotAngle = -1.48f - attackSwing * 0.85f + Mth::sin(age * 0.13f) * 0.08f;
++		rightArm->zRotAngle = 0.10f;
++
++		leftArm->xRotAngle = -1.05f + stride * 0.45f + Mth::cos(age * 0.11f) * 0.09f;
++		leftArm->zRotAngle = -0.16f;
++	}
++
++	virtual void render(Entity*, float walkDist, float walkAmp, float age, float headYawDeg, float headPitchDeg, float s) override {
++		this->setupAnim(walkDist, walkAmp, age, headYawDeg, headPitchDeg, s);
++		rightLeg->render(s);
++		leftLeg->render(s);
++		torso->render(s);
++	}
++
++	void renderEmissives(float age, float s, bool isFancy) {
++		glEnable(GL_BLEND);
++		DisableState vTex(GL_TEXTURE_2D);
++		DisableState vLit(isFancy ? GL_LIGHTING : 0);
++		DisableState vCull(GL_CULL_FACE);
++
++		float pulse = 0.5f + 0.5f * Mth::sin(age * 0.22f);
++		glPushMatrix();
++		torso->translateTo(s);
++
++		// Smoldering ember cracks on chest & back hump
++		glColor4f(1.0f, 0.30f + 0.25f * pulse, 0.04f, 0.90f);
++		drawSolidUnitBox(-2.2f * s, -9.2f * s, -2.14f * s, 1.4f * s, -6.2f * s, -1.96f * s);
++		drawSolidUnitBox(0.6f * s, -12.4f * s, 4.95f * s, 4.0f * s, -8.8f * s, 5.14f * s);
++
++		// Glowing fiery zombie eyes
++		glPushMatrix();
++		head->translateTo(s);
++		glColor4f(1.0f, 0.38f, 0.05f, 1.0f);
++		drawSolidUnitBox(-3.0f * s, -4.8f * s, -4.16f * s, -1.0f * s, -3.6f * s, -3.96f * s);
++		drawSolidUnitBox(1.0f * s, -4.8f * s, -4.16f * s, 3.0f * s, -3.6f * s, -3.96f * s);
++		glPopMatrix();
++
++		glPopMatrix();
++		glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
++		glDisable(GL_BLEND);
++	}
++};
++
++// ---------------------------------------------------------------------------
++// Nether Variant 6: Magma Spider (Articulated 2-Segment Spiked Volcanic Arachnid)
++// ---------------------------------------------------------------------------
++struct MagmaSpiderModel : Model {
++	ModelPart* body;
++	ModelPart* head;
++	ModelPart* mandibleR;
++	ModelPart* mandibleL;
++	ModelPart* abdomen;
++	ModelPart* legUpper[8];
++	ModelPart* legLower[8];
++
++	ModelPart* makePart(int32_t u, int32_t v) {
++		ModelPart* p = new ModelPart(u, v, 64, 32);
++		p->setModel(this);
++		return p;
++	}
++
++	MagmaSpiderModel() {
++		body = makePart(0, 0);
++		body->addBox(-4.0f, -3.5f, -3.5f, 8, 7, 7);
++		body->setPos(0.0f, 14.5f, -0.5f);
++
++		head = makePart(32, 4);
++		head->addBox(-4.0f, -3.6f, -7.2f, 8, 7, 7);
++		head->setPos(0.0f, 0.2f, -3.2f);
++		body->addChild(head);
++
++		// Twin animated snapping pincer mandibles
++		mandibleR = makePart(18, 0);
++		mandibleR->addBox(-1.2f, -1.0f, -4.8f, 2, 2, 5);
++		mandibleR->setPos(-2.6f, 1.8f, -6.6f);
++		head->addChild(mandibleR);
++
++		mandibleL = makePart(18, 0);
++		mandibleL->mirror = 1;
++		mandibleL->addBox(-0.8f, -1.0f, -4.8f, 2, 2, 5);
++		mandibleL->setPos(2.6f, 1.8f, -6.6f);
++		head->addChild(mandibleL);
++
++		// Elevated massive volcanic abdomen with 6 jagged dorsal spines
++		abdomen = makePart(0, 12);
++		abdomen->addBox(-5.5f, -5.0f, 0.0f, 11, 9, 13);
++		abdomen->texOffs(18, 0)->addBox(-3.6f, -8.5f, 2.0f, 2, 4, 2);
++		abdomen->texOffs(18, 0)->addBox(1.6f, -8.5f, 2.0f, 2, 4, 2);
++		abdomen->texOffs(18, 0)->addBox(-4.0f, -9.2f, 6.0f, 2, 5, 2);
++		abdomen->texOffs(18, 0)->addBox(2.0f, -9.2f, 6.0f, 2, 5, 2);
++		abdomen->texOffs(18, 0)->addBox(-2.8f, -7.6f, 10.0f, 2, 3, 2);
++		abdomen->texOffs(18, 0)->addBox(0.8f, -7.6f, 10.0f, 2, 3, 2);
++		abdomen->setPos(0.0f, -0.8f, 3.2f);
++		body->addChild(abdomen);
++
++		// 8 articulated two-segment spiked legs (0..3 right -X, 4..7 left +X)
++		float zOffs[4] = { -2.4f, -0.6f, 1.2f, 3.0f };
++		for(int i = 0; i < 4; ++i) {
++			// Right side (-X)
++			legUpper[i] = makePart(18, 0);
++			legUpper[i]->addBox(-9.5f, -1.2f, -1.2f, 10, 2, 2);
++			legUpper[i]->setPos(-3.4f, 14.5f, zOffs[i]);
++
++			legLower[i] = makePart(18, 0);
++			legLower[i]->addBox(-1.0f, -0.5f, -1.0f, 2, 15, 2);
++			legLower[i]->addBox(-1.6f, -3.2f, -1.0f, 2, 3, 2); // Knee dorsal spike
++			legLower[i]->setPos(-9.2f, 0.0f, 0.0f);
++			legUpper[i]->addChild(legLower[i]);
++
++			// Left side (+X)
++			int li = i + 4;
++			legUpper[li] = makePart(18, 0);
++			legUpper[li]->mirror = 1;
++			legUpper[li]->addBox(-0.5f, -1.2f, -1.2f, 10, 2, 2);
++			legUpper[li]->setPos(3.4f, 14.5f, zOffs[i]);
++
++			legLower[li] = makePart(18, 0);
++			legLower[li]->mirror = 1;
++			legLower[li]->addBox(-1.0f, -0.5f, -1.0f, 2, 15, 2);
++			legLower[li]->addBox(-0.4f, -3.2f, -1.0f, 2, 3, 2);
++			legLower[li]->setPos(9.2f, 0.0f, 0.0f);
++			legUpper[li]->addChild(legLower[li]);
++		}
++	}
++
++	virtual void setupAnim(float walkDist, float walkAmp, float age, float headYawDeg, float headPitchDeg, float) override {
++		float walkPhase = walkDist * 0.6662f;
++		float headYaw = headYawDeg * (3.1415926f / 180.0f);
++		float headPitch = headPitchDeg * (3.1415926f / 180.0f);
++
++		head->yRotAngle = headYaw;
++		head->xRotAngle = headPitch;
++
++		// Snapping mandibles
++		float snap = 0.16f + 0.18f * fabsf(Mth::sin(age * 0.24f));
++		mandibleR->yRotAngle = -snap;
++		mandibleL->yRotAngle = snap;
++
++		// Breathing elevated abdomen
++		abdomen->xRotAngle = 0.24f + Mth::sin(age * 0.14f) * 0.06f;
++
++		float baseY[4] = { -0.58f, -0.20f, 0.20f, 0.58f };
++		for(int i = 0; i < 4; ++i) {
++			float phase = walkPhase * 2.0f + i * 1.5707f;
++			float swingY = Mth::cos(phase) * 0.36f * walkAmp;
++			float liftZ = fabsf(Mth::sin(phase)) * 0.30f * walkAmp;
++
++			// Right (-X)
++			legUpper[i]->yRotAngle = baseY[i] + swingY;
++			legUpper[i]->zRotAngle = 0.54f + liftZ;
++			legLower[i]->zRotAngle = -0.34f - liftZ * 0.45f;
++
++			// Left (+X, opposite phase)
++			int li = i + 4;
++			float swingYL = Mth::cos(phase + 3.1415926f) * 0.36f * walkAmp;
++			float liftZL = fabsf(Mth::sin(phase + 3.1415926f)) * 0.30f * walkAmp;
++			legUpper[li]->yRotAngle = -baseY[i] - swingYL;
++			legUpper[li]->zRotAngle = -0.54f - liftZL;
++			legLower[li]->zRotAngle = 0.34f + liftZL * 0.45f;
++		}
++	}
++
++	virtual void render(Entity*, float walkDist, float walkAmp, float age, float headYawDeg, float headPitchDeg, float s) override {
++		this->setupAnim(walkDist, walkAmp, age, headYawDeg, headPitchDeg, s);
++		body->render(s);
++		for(int i = 0; i < 8; ++i) {
++			legUpper[i]->render(s);
++		}
++	}
++
++	void renderEmissives(float age, float s, bool isFancy) {
++		glEnable(GL_BLEND);
++		DisableState vTex(GL_TEXTURE_2D);
++		DisableState vLit(isFancy ? GL_LIGHTING : 0);
++		DisableState vCull(GL_CULL_FACE);
++
++		float pulse = 0.5f + 0.5f * Mth::sin(age * 0.26f);
++		glPushMatrix();
++		body->translateTo(s);
++
++		// 6 glowing fiery arachnid eyes on head
++		glPushMatrix();
++		head->translateTo(s);
++		glColor4f(1.0f, 0.16f, 0.03f, 1.0f);
++		// Upper pair (large)
++		drawSolidUnitBox(-2.8f * s, -2.1f * s, -7.36f * s, -0.9f * s, -0.6f * s, -7.16f * s);
++		drawSolidUnitBox(0.9f * s, -2.1f * s, -7.36f * s, 2.8f * s, -0.6f * s, -7.16f * s);
++		// Outer flanking pairs
++		glColor4f(1.0f, 0.65f, 0.12f, 1.0f);
++		drawSolidUnitBox(-3.7f * s, -0.6f * s, -7.34f * s, -2.5f * s, 0.5f * s, -7.16f * s);
++		drawSolidUnitBox(2.5f * s, -0.6f * s, -7.34f * s, 3.7f * s, 0.5f * s, -7.16f * s);
++		drawSolidUnitBox(-2.0f * s, 0.2f * s, -7.34f * s, -0.9f * s, 1.2f * s, -7.16f * s);
++		drawSolidUnitBox(0.9f * s, 0.2f * s, -7.34f * s, 2.0f * s, 1.2f * s, -7.16f * s);
++		glPopMatrix();
++
++		// Glowing magma fissures running along the spiked abdomen
++		glPushMatrix();
++		abdomen->translateTo(s);
++		glColor4f(1.0f, 0.30f + 0.28f * pulse, 0.04f, 0.92f);
++		drawSolidUnitBox(-1.4f * s, -5.18f * s, 1.6f * s, 1.4f * s, -4.90f * s, 11.4f * s);
++		glColor4f(1.0f, 0.78f, 0.18f, 0.94f);
++		drawSolidUnitBox(-0.6f * s, -5.24f * s, 2.8f * s, 0.6f * s, -5.06f * s, 10.0f * s);
++		glPopMatrix();
++
++		glPopMatrix();
++		glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
++		glDisable(GL_BLEND);
++	}
++};
++
++static CharredSkeletonModel* getCharredSkeletonModel() {
++	static CharredSkeletonModel* s_instance = nullptr;
++	if(!s_instance) s_instance = new CharredSkeletonModel();
++	return s_instance;
++}
++static SulfurCreeperModel* getSulfurCreeperModel() {
++	static SulfurCreeperModel* s_instance = nullptr;
++	if(!s_instance) s_instance = new SulfurCreeperModel();
++	return s_instance;
++}
++static NetherPigmanModel* getNetherPigmanModel() {
++	static NetherPigmanModel* s_instance = nullptr;
++	if(!s_instance) s_instance = new NetherPigmanModel();
++	return s_instance;
++}
++static CinderZombieModel* getCinderZombieModel() {
++	static CinderZombieModel* s_instance = nullptr;
++	if(!s_instance) s_instance = new CinderZombieModel();
++	return s_instance;
++}
++static MagmaSpiderModel* getMagmaSpiderModel() {
++	static MagmaSpiderModel* s_instance = nullptr;
++	if(!s_instance) s_instance = new MagmaSpiderModel();
++	return s_instance;
++}
++
++static Model* getNetherVariantModel(int8_t v) {
++	switch(v) {
++		case 1: return getMutantLordModel();
++		case 2: return getCharredSkeletonModel();
++		case 3: return getSulfurCreeperModel();
++		case 4: return getNetherPigmanModel();
++		case 5: return getCinderZombieModel();
++		case 6: return getMagmaSpiderModel();
++		default: return nullptr;
++	}
++}
++
++static void renderNetherVariantEmissives(int8_t v, float age, float s, bool isFancy) {
++	switch(v) {
++		case 1: getMutantLordModel()->renderEmissives(age, s, isFancy); break;
++		case 2: getCharredSkeletonModel()->renderEmissives(age, s, isFancy); break;
++		case 3: getSulfurCreeperModel()->renderEmissives(age, s, isFancy); break;
++		case 4: getNetherPigmanModel()->renderEmissives(age, s, isFancy); break;
++		case 5: getCinderZombieModel()->renderEmissives(age, s, isFancy); break;
++		case 6: getMagmaSpiderModel()->renderEmissives(age, s, isFancy); break;
++		default: break;
++	}
++}
++
++} // namespace
++
+ MobRenderer::MobRenderer(Model* a2, float a3) {
+ 	this->model = a2;
+ 	this->armorModel = 0;
+@@ -17,6 +1115,14 @@ void MobRenderer::_renderColorOverlay(Mob* a2, const Color4& a3, float a4) {
+ 	Model* armorModel; // r3
+ 
+ 	glColor4f(a3.r, a3.g, a3.b, a3.a);
++	if(a2) {
++		Model* nModel = getNetherVariantModel(a2->synchedEntityData.getByte(24));
++		if(nModel) {
++			nModel->field_0 = this->model->field_0;
++			nModel->render(a2, this->field_8, this->field_C, this->field_10, this->field_14 - this->field_18, this->field_1C, this->field_20);
++			return;
++		}
++	}
+ 	this->model->render(a2, this->field_8, this->field_C, this->field_10, this->field_14 - this->field_18, this->field_1C, this->field_20);
+ 	for(i = 0; i != 4; ++i) {
+ 		if(this->prepareArmor(a2, i, a4) >= 0) {
+@@ -117,8 +1223,20 @@ void MobRenderer::render(Entity* a2_, float a3, float a4, float a5, float a6, fl
+ 	v21 = this->getBob(a2, a7);
+ 	this->field_10 = v21;
+ 	this->setupRotations(a2, v21, this->field_18, a7);
++	int8_t netherVariant = a2->synchedEntityData.getByte(24);
+ 	this->field_20 = 0.0625;
+ 	glScalef(-1.0, -1.0, 1.0);
++	if(netherVariant == 1) {
++		glScalef(1.22f, 1.22f, 1.22f);
++	} else if(netherVariant == 2) {
++		glScalef(1.12f, 1.12f, 1.12f);
++	} else if(netherVariant == 4) {
++		glScalef(1.06f, 1.06f, 1.06f);
++	} else if(netherVariant == 5) {
++		glScalef(1.03f, 1.03f, 1.03f);
++	} else if(netherVariant == 6) {
++		glScalef(1.08f, 1.08f, 1.08f);
++	}
+ 	this->scale(a2, a7);
+ 	glTranslatef(0.0, (float)(this->field_20 * -24.0) - 0.0078125, 0.0);
+ 	this->field_C = a2->field_168 + (float)((float)(a2->field_16C - a2->field_168) * a7);
+@@ -131,7 +1249,26 @@ void MobRenderer::render(Entity* a2_, float a3, float a4, float a5, float a6, fl
+ 	}
+ 	this->bindTexture(*a2->getTexture());
+ 	this->model->prepareMobModel(a2, this->field_8, this->field_C, a7);
+-	this->model->render(a2, this->field_8, this->field_C, this->field_10, this->field_14 - this->field_18, this->field_1C, this->field_20);
++	Model* customNetherModel = getNetherVariantModel(netherVariant);
++	if(customNetherModel) {
++		customNetherModel->field_0 = this->model->field_0;
++		glEnable(GL_COLOR_MATERIAL);
++		switch(netherVariant) {
++			case 1: glColor4f(0.46f, 0.24f, 0.24f, 1.0f); break; // Molten Pigman Lord
++			case 2: glColor4f(0.30f, 0.25f, 0.25f, 1.0f); break; // Charred Skeleton
++			case 3: glColor4f(0.62f, 0.30f, 0.16f, 1.0f); break; // Sulfur Creeper
++			case 4: glColor4f(0.78f, 0.56f, 0.50f, 1.0f); break; // Nether Pigman Brute
++			case 5: glColor4f(0.36f, 0.28f, 0.26f, 1.0f); break; // Cinder Zombie
++			case 6: glColor4f(0.42f, 0.24f, 0.22f, 1.0f); break; // Magma Spider
++			default: glColor4f(1.0f, 1.0f, 1.0f, 1.0f); break;
++		}
++		customNetherModel->render(a2, this->field_8, this->field_C, this->field_10, this->field_14 - this->field_18, this->field_1C, this->field_20);
++		glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
++		glDisable(GL_COLOR_MATERIAL);
++		renderNetherVariantEmissives(netherVariant, this->field_10, this->field_20, this->isFancy());
++	} else {
++		this->model->render(a2, this->field_8, this->field_C, this->field_10, this->field_14 - this->field_18, this->field_1C, this->field_20);
++	}
+ 	for(i = 0; i != 4; ++i) {
+ 		if(this->prepareArmor(a2, i, a7) >= 0) {
+ 			this->armorModel->prepareMobModel(a2, this->field_8, this->field_C, a7);
+@@ -160,13 +1297,17 @@ void MobRenderer::render(Entity* a2_, float a3, float a4, float a5, float a6, fl
+ 	this->additionalRendering(a2, a7);
+ 	v27 = this->getOverlayColor(a2, v20, a7);
+ 	Color4 v39((float)((v27 & 0xff0000) >> 16) / 255.0, (float)((v27 & 0xff00) >> 8) / 255.0, (float)(v27 & 0xff) / 255.0, (float)(v27 >> 24) / 255.0);
++	if(netherVariant == 1 && v39.a <= 0.0f) {
++		float pulse = 0.11f + 0.09f * sinf(this->field_10 * 0.18f);
++		v39 = Color4(0.82f, 0.08f, 0.04f, pulse);
++	}
+ 	hurtTime = a2->hurtTime;
+ 	if(hurtTime > 0) {
+ 		v29 = 1;
+ 		goto LABEL_50;
+ 	}
+ 	v29 = a2->deathTime > 0;
+-	if((float)((float)(v27 >> 24) / 255.0) > 0.0 || a2->deathTime > 0 || a2->isOnFire()) {
++	if(v39.a > 0.0f || a2->deathTime > 0 || a2->isOnFire()) {
+ LABEL_50:
+ 		glEnable(0xBE2u);
+ 		DisableState v37(0xDE1);
+diff --git a/minecraftpe/impl/sound/SoundEngine.cpp b/minecraftpe/impl/sound/SoundEngine.cpp
+index ed0d1f1..d71ea92 100644
+--- a/minecraftpe/impl/sound/SoundEngine.cpp
++++ b/minecraftpe/impl/sound/SoundEngine.cpp
+@@ -141,6 +141,7 @@ void SoundEngine::init(struct Minecraft* a2, struct Options* a3) {
+ 	this->sounds.add("random.eat", SA_eat2);
+ 	this->sounds.add("random.eat", SA_eat3);
+ 	this->sounds.add("random.fuse", SA_fuse);
++	this->sounds.add("random.fizz", SA_fuse);
+ }
+ void SoundEngine::play(const std::string& a2, float a3, float a4, float a5, float a6, float a7) {
+ 	float v8 = a6 * this->options->soundVolume;
+@@ -190,6 +191,7 @@ void SoundEngine::update(struct Mob* a2, float a3) {
+ 			this->field_A1C = a2->prevZ + (float)((float)(a2->posZ - a2->prevZ) * a3);
+ 			float v3 = a2->prevYaw + (float)((float)(a2->yaw - a2->prevYaw) * a3);
+ 			this->field_A20 = v3;
++			this->soundSystem.setListenerPos(this->field_A14, this->field_A18, this->field_A1C);
+ 			this->soundSystem.setListenerAngle(v3);
+ 		}
+ 	}
+diff --git a/minecraftpe/impl/tile/Tile.cpp b/minecraftpe/impl/tile/Tile.cpp
+index d5536a1..181d391 100644
+--- a/minecraftpe/impl/tile/Tile.cpp
++++ b/minecraftpe/impl/tile/Tile.cpp
+@@ -354,7 +354,17 @@ void Tile::initTiles(std::shared_ptr<TextureAtlas> a1) {
+ 	Item::items[Tile::quartzBlock->blockID] = (new AuxDataTileItem(Tile::quartzBlock->blockID - 256, Tile::quartzBlock))->setCategory(1, 1)->setDescriptionId("quartzBlock");
+ 	Item::items[Tile::cobbleWall->blockID] = (new AuxDataTileItem(Tile::cobbleWall->blockID - 256, Tile::cobbleWall))->setCategory(2, 1)->setDescriptionId("cobbleWall");
+ 	Item::items[Tile::tallgrass->blockID] = (new AuxDataTileItem(Tile::tallgrass->blockID - 256, Tile::tallgrass))->setCategory(2, 8)->setDescriptionId("tallgrass");
++	struct EternalReactorTileItem : AuxDataTileItem {
++		EternalReactorTileItem(int32_t id, Tile* t) : AuxDataTileItem(id, t) {}
++		virtual std::string getName(const ItemInstance* a2) const override {
++			if(a2 && a2->getAuxValue() == 1) {
++				return "Eternal Core";
++			}
++			return AuxDataTileItem::getName(a2);
++		}
++	};
+ 	Item::items[Tile::woolCarpet->blockID] = (new AuxDataTileItem(Tile::woolCarpet->blockID - 256, Tile::woolCarpet))->setCategory(2, 8)->setDescriptionId("woolCarpet");
++	Item::items[Tile::netherReactor->blockID] = (new EternalReactorTileItem(Tile::netherReactor->blockID - 256, Tile::netherReactor))->setCategory(2, 1)->setDescriptionId("netherreactor");
+ 
+ 	int32_t bid = 0;
+ 	int32_t actualItemID = -256;
+@@ -386,7 +396,7 @@ void Tile::teardownTiles() {
+ Tile::Tile(int32_t blockID, const Material* mat) :
+ 	blockID(blockID), minX(0), minY(0), minZ(0), maxX(1), maxY(1), maxZ(1),
+ 	material(mat), aabb(0, 0, 0, 1, 1, 1), soundType(&Tile::SOUND_NORMAL),
+-	slipperiness(0.6f), field_3C(1), field_50(-1), field_5C(0), replaceable(0)
++	slipperiness(0.6f), field_3C(1), field_50(-1), creativeTabIndex(1), field_5C(0), replaceable(0)
+ {
+ 	//this->blockResistance = 0; //XXX doesnt seem to exist in mcpe?
+ 	if(Tile::tiles[blockID]) {
+@@ -398,7 +408,7 @@ Tile::Tile(int32_t blockID, TextureUVCoordinateSet uv, const Material* mat) :
+ 	textureUV(uv), minX(0), minY(0), minZ(0), maxX(1), maxY(1), maxZ(1),
+ 	blockID(blockID), field_3C(1), aabb(0, 0, 0, 1, 1, 1),
+ 	soundType(&Tile::SOUND_NORMAL), material(mat), slipperiness(0.6f),
+-	field_50(-1), field_5C(0), replaceable(0)
++	field_50(-1), creativeTabIndex(1), field_5C(0), replaceable(0)
+ {
+ 	//this->blockResistance = 0; //XXX doesnt seem to exist in mcpe?
+ 	if(Tile::tiles[blockID]) {
+@@ -409,7 +419,7 @@ Tile::Tile(int32_t blockID, TextureUVCoordinateSet uv, const Material* mat) :
+ Tile::Tile(int32_t blockID, std::string s, const Material* mat) :
+ 	blockID(blockID), minX(0), minY(0), minZ(0), maxX(1), maxY(1), maxZ(1),
+ 	field_3C(1), material(mat), aabb(0, 0, 0, 1, 1, 1), soundType(&Tile::SOUND_NORMAL),
+-	slipperiness(0.6f), field_50(-1), field_5C(0), replaceable(0)
++	slipperiness(0.6f), field_50(-1), creativeTabIndex(1), field_5C(0), replaceable(0)
+ {
+ 	//this->blockResistance = 0; //XXX doesnt seem to exist in mcpe?
+ 	TextureUVCoordinateSet v10 = this->getTextureUVCoordinateSet(s, 0);
+@@ -701,12 +711,12 @@ float Tile::getExplosionResistance(Entity* e) {
+ }
+ HitResult Tile::clip(Level* level, int32_t x, int32_t y, int32_t z, const Vec3& a7, const Vec3& a8) {
+ 	bool_t v9;	// r5
+-	bool_t v10; // s19
++	float v10; // s19
+ 	Vec3* v11;	// r4
+-	bool_t v12; // s19
+-	bool_t v13; // s19
+-	bool_t v14; // s19
+-	bool_t v15; // s19
++	float v12; // s19
++	float v13; // s19
++	float v14; // s19
++	float v15; // s19
+ 	int v16;	// r5
+ 	bool_t v17; // [sp+Ch] [bp-70h]
+ 	bool_t v18; // [sp+10h] [bp-6Ch]
+diff --git a/minecraftpe/impl/tile/entity/ChestTileEntity.cpp b/minecraftpe/impl/tile/entity/ChestTileEntity.cpp
+index 3f4d468..bfd2c19 100644
+--- a/minecraftpe/impl/tile/entity/ChestTileEntity.cpp
++++ b/minecraftpe/impl/tile/entity/ChestTileEntity.cpp
+@@ -53,8 +53,8 @@ bool_t ChestTileEntity::_saveClientSideState(CompoundTag* a2) {
+ 	if(TileEntity::save(a2)) {
+ 		if(this->pair) {
+ 			if(this->isUnpaired) {
+-				a2->putInt("pairx", this->posX);
+-				a2->putInt("pairz", this->posZ);
++				a2->putInt("pairx", this->pair->posX);
++				a2->putInt("pairz", this->pair->posZ);
+ 			}
+ 		}
+ 		return 1;
+@@ -115,8 +115,8 @@ float ChestTileEntity::getModelOffsetX() {
+ }
+ void ChestTileEntity::openBy(Player* a2) {
+ 	ChestTileEntity* dis = this;
+-	while(!dis->isUnpaired) {
+-		dis = this->pair;
++	if(!dis->isUnpaired && dis->pair) {
++		dis = dis->pair;
+ 	}
+ 	if(!dis->openedBy) {
+ 		this->field_A8 = 6;
+@@ -134,7 +134,9 @@ void ChestTileEntity::pairWith(ChestTileEntity* a2, bool_t a3) {
+ }
+ void ChestTileEntity::unpair() {
+ 	if(this->pair) {
+-		this->pair->_unpair();
++		ChestTileEntity* p = this->pair;
++		p->_unpair();
++		p->_resetAABB();
+ 		this->_unpair();
+ 		this->_resetAABB();
+ 	}
+@@ -211,10 +213,20 @@ void ChestTileEntity::tick() {
+ 
+ 	if(this->field_A4) {
+ 		te = this->level->getTileEntity(this->field_9C, this->posY, this->field_A0);
+-		if(te) {
+-			this->pairWith((ChestTileEntity*)te, 1);
+-			((ChestTileEntity*)te)->pairWith(this, 0);
++		if(te && te->isType(2) && te != this) {
++			ChestTileEntity* other = (ChestTileEntity*)te;
++			other->_resetAABB();
++			this->_resetAABB();
++			bool thisIsMain = (this->posX + (this->posZ << 13)) > (other->posX + (other->posZ << 13));
++			if(thisIsMain) {
++				this->pairWith(other, 1);
++				other->pairWith(this, 0);
++			} else {
++				other->pairWith(this, 1);
++				this->pairWith(other, 0);
++			}
+ 			this->field_A4 = 0;
++			other->field_A4 = 0;
+ 		}
+ 	}
+ 	v3 = this->field_90 + 1;
+@@ -284,7 +296,28 @@ Packet* ChestTileEntity::getUpdatePacket() {
+ 	return new EntityDataPacket(this->posX, this->posY, this->posZ, &v3);
+ }
+ void ChestTileEntity::onUpdatePacket(CompoundTag* a2) {
++	this->clearCache();
+ 	this->load(a2);
++	if(this->field_A4 && this->level) {
++		TileEntity* te = this->level->getTileEntity(this->field_9C, this->posY, this->field_A0);
++		if(te && te->isType(2) && te != this) {
++			ChestTileEntity* other = (ChestTileEntity*)te;
++			other->_resetAABB();
++			this->_resetAABB();
++			bool thisIsMain = (this->posX + (this->posZ << 13)) > (other->posX + (other->posZ << 13));
++			if(thisIsMain) {
++				this->pairWith(other, 1);
++				other->pairWith(this, 0);
++			} else {
++				other->pairWith(this, 1);
++				this->pairWith(other, 0);
++			}
++			this->field_A4 = 0;
++			other->field_A4 = 0;
++		}
++	} else if(!this->field_A4 && this->pair) {
++		this->unpair();
++	}
+ }
+ void ChestTileEntity::setRemoved() {
+ 	this->clearCache();
+@@ -322,11 +355,9 @@ std::string ChestTileEntity::getName() const{
+ 	return this->pair ? "container.largechest" : "container.chest";
+ }
+ ItemInstance* ChestTileEntity::getItem(int32_t a2) {
+-	ChestTileEntity* pair; // r3
+-	ChestTileEntity* v3;   // r2
+-	bool_t v4;			   // cc
+-
+-	pair = this->pair;
++	if(a2 < 0 || a2 >= 54) return nullptr;
++	ChestTileEntity* pair = this->pair;
++	ChestTileEntity* v3;
+ 	if(this->isUnpaired) {
+ 		v3 = this->pair;
+ 		pair = this;
+@@ -334,10 +365,10 @@ ItemInstance* ChestTileEntity::getItem(int32_t a2) {
+ 		v3 = this;
+ 	}
+ 	if(a2 <= 26) {
+-		return pair->items[a2];
++		return pair ? pair->items[a2] : nullptr;
+ 	} else {
+ 		a2 -= 27;
+-		return v3->items[a2];
++		return v3 ? v3->items[a2] : nullptr;
+ 	}
+ }
+ void ChestTileEntity::setItem(int32_t a2, ItemInstance* a3) {
+diff --git a/minecraftpe/impl/tile/entity/FurnaceTileEntity.cpp b/minecraftpe/impl/tile/entity/FurnaceTileEntity.cpp
+index 9942a77..d8fbe93 100644
+--- a/minecraftpe/impl/tile/entity/FurnaceTileEntity.cpp
++++ b/minecraftpe/impl/tile/entity/FurnaceTileEntity.cpp
+@@ -49,8 +49,9 @@ ItemInstance FurnaceTileEntity::removeItem(int32_t a3, int32_t a4) {
+ 			this->inventory[a3].setNull();
+ 			return ItemInstance(v10);
+ 		} else {
++			ItemInstance ret(this->inventory[a3]);
+ 			this->inventory[a3].setNull();
+-			return ItemInstance(ItemInstance(this->inventory[a3]));
++			return ret;
+ 		}
+ 	}
+ 	return ItemInstance();
+@@ -65,7 +66,7 @@ void FurnaceTileEntity::setItem(int32_t a2, ItemInstance* a3) {
+ bool_t FurnaceTileEntity::shouldSave() {
+ 	if(this->burnTime <= 0) {
+ 		int32_t v2 = 0;
+-		while(this->inventory[2].isNull()) {
++		while(this->inventory[v2].isNull()) {
+ 			if(++v2 == 3) return 0;
+ 		}
+ 	}
+@@ -180,6 +181,9 @@ int32_t FurnaceTileEntity::getBurnDuration(const ItemInstance& a1) {
+ 		if(itemID == Tile::coalBlock->blockID) {
+ 			return 16000;
+ 		}
++		if(itemID == Tile::netherReactor->blockID && a1.getAuxValue() == 1) {
++			return 32000;
++		}
+ 		if(itemID == Item::bow->itemID || itemID == Item::bowl->itemID || itemID == Item::shovel_wood->itemID || itemID == Item::hoe_wood->itemID || itemID == Item::pickAxe_wood->itemID || itemID == Item::sword_wood->itemID) {
+ 			return 200;
+ 		}
+@@ -208,7 +212,10 @@ void FurnaceTileEntity::tick() {
+ 			this->field_6C = burnDuration;
+ 			if(burnDuration > 0) {
+ 				if(!this->inventory[1].isNull()) {
+-					this->inventory[1].useAsFuel();
++					bool isEternalCore = (this->inventory[1].itemClass && this->inventory[1].itemClass->itemID == Tile::netherReactor->blockID && this->inventory[1].getAuxValue() == 1);
++					if(!isEternalCore) {
++						this->inventory[1].useAsFuel();
++					}
+ 				}
+ 				v4 = 1;
+ 			}
+diff --git a/minecraftpe/impl/util/Util.cpp b/minecraftpe/impl/util/Util.cpp
+index 7f36d0c..14aa1ed 100644
+--- a/minecraftpe/impl/util/Util.cpp
++++ b/minecraftpe/impl/util/Util.cpp
+@@ -152,7 +152,7 @@ void Util::stringSplit(const std::string& s, int32_t a2, const float* a3, std::f
+ 		//were so lucky <3
+ 		//int32_t charWidths[256];
+ 		//float charLength[256];
+-		int32_t v12 = (char)s[v4];
++		int32_t v12 = (uint8_t)s[v4];
+ 		v5 += a3[v12];
+ 
+ 		if(v12 == ' ') {
