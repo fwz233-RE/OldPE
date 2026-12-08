@@ -449,25 +449,37 @@ void init(ANativeActivity* activity, const char* curVer, const char* githubRepo)
 
 	// Load com.fwz233.oldpe.vr.OldPEUpdater using the Activity's ClassLoader so worker threads can call it.
 	jclass actCls = env->GetObjectClass(activity->clazz);
-	if(actCls && !clearEx(env)) {
+	bool actEx = clearEx(env);
+	if(actCls && !actEx) {
 		jmethodID mGetCl = env->GetMethodID(actCls, "getClassLoader", "()Ljava/lang/ClassLoader;");
+		clearEx(env);
 		jobject cl = mGetCl ? env->CallObjectMethod(activity->clazz, mGetCl) : nullptr;
-		if(cl && !clearEx(env)) {
+		bool clEx = clearEx(env);
+		if(cl && !clEx) {
 			jclass clCls = env->GetObjectClass(cl);
+			clearEx(env);
 			jmethodID mLoad = clCls ? env->GetMethodID(clCls, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;") : nullptr;
+			clearEx(env);
 			jstring clsName = env->NewStringUTF("com.fwz233.oldpe.vr.OldPEUpdater");
+			clearEx(env);
 			jobject loaded = (mLoad && clsName) ? env->CallObjectMethod(cl, mLoad, clsName) : nullptr;
-			if(loaded && !clearEx(env)) {
+			bool loadEx = clearEx(env);
+			if(loaded && !loadEx) {
 				g_updaterCls = (jclass)env->NewGlobalRef(loaded);
 				env->DeleteLocalRef(loaded);
 				ULOG("Updater initialized (ver=%s repo=%s)", g_snap.currentVersion.c_str(), g_repo.c_str());
 			} else {
+				if(loaded) env->DeleteLocalRef(loaded);
 				ULOG("Failed to load OldPEUpdater class via ClassLoader");
 			}
 			if(clsName) env->DeleteLocalRef(clsName);
 			if(clCls) env->DeleteLocalRef(clCls);
 			env->DeleteLocalRef(cl);
+		} else if(cl) {
+			env->DeleteLocalRef(cl);
 		}
+		env->DeleteLocalRef(actCls);
+	} else if(actCls) {
 		env->DeleteLocalRef(actCls);
 	}
 }

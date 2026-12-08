@@ -408,7 +408,16 @@ struct ActiveAndroidJukebox {
 	int32_t x = 0, y = 0, z = 0;
 	uint32_t gen = 0;
 	jobject mp = nullptr;
+	int64_t startedAtMs = 0;
+	int32_t durationMs = 0;
+	float lastVolL = -1.0f;
+	float lastVolR = -1.0f;
 };
+
+int64_t steadyNowMs() {
+	return std::chrono::duration_cast<std::chrono::milliseconds>(
+		std::chrono::steady_clock::now().time_since_epoch()).count();
+}
 
 std::mutex g_jbMutex;
 std::vector<ActiveAndroidJukebox> g_jukeboxes;
@@ -433,7 +442,7 @@ void calcJukeboxStereo(int32_t bx, int32_t by, int32_t bz, float px, float py, f
 		volL = volR = 0.0f;
 		return;
 	}
-	float att = std::pow(1.0f - dist / 64.0f, 1.6f) * masterVol;
+	float att = std::pow(1.0f - dist / 64.0f, 1.35f) * masterVol;
 	if(att > 1.0f) att = 1.0f;
 	float r = yawDeg * (3.14159265f / 180.0f);
 	float pan = 0.0f;
@@ -467,24 +476,48 @@ void releaseMediaPlayerAsync(JavaVM* vm, jobject mpGlobal) {
 void jukeboxSetPaused(bool paused) {
 	JavaVM* vm = (g_app && g_app->activity) ? g_app->activity->vm : nullptr;
 	if(!vm) return;
-	std::lock_guard<std::mutex> lk(g_jbMutex);
-	g_jbPaused = paused;
-	if(g_jukeboxes.empty()) return;
-	JniEnvScope js(vm);
-	JNIEnv* env = js.env;
-	if(!env) return;
-	jclass cls = env->FindClass("android/media/MediaPlayer");
-	if(!cls || jniClearEx(env)) return;
-	jmethodID mPause = env->GetMethodID(cls, "pause", "()V");
-	jmethodID mStart = env->GetMethodID(cls, "start", "()V");
-	jniClearEx(env);
-	for(auto& jb : g_jukeboxes) {
-		if(!jb.mp) continue;
-		if(paused && mPause) env->CallVoidMethod(jb.mp, mPause);
-		else if(!paused && mStart) env->CallVoidMethod(jb.mp, mStart);
+	std::vector<jobject> expiredToRelease;
+	{
+		std::lock_guard<std::mutex> lk(g_jbMutex);
+		g_jbPaused = paused;
+		if(g_jukeboxes.empty()) return;
+		JniEnvScope js(vm);
+		JNIEnv* env = js.env;
+		if(!env) return;
+		jclass cls = env->FindClass("android/media/MediaPlayer");
+		bool clsEx = jniClearEx(env);
+		if(!cls || clsEx) return;
+		jmethodID mPause = env->GetMethodID(cls, "pause", "()V");
+		jmethodID mStart = env->GetMethodID(cls, "start", "()V");
+		jmethodID mSeek = env->GetMethodID(cls, "seekTo", "(I)V");
 		jniClearEx(env);
+		int64_t nowMs = steadyNowMs();
+		for(auto it = g_jukeboxes.begin(); it != g_jukeboxes.end(); ) {
+			if(!it->mp) {
+				++it;
+				continue;
+			}
+			if(paused) {
+				if(mPause) { env->CallVoidMethod(it->mp, mPause); jniClearEx(env); }
+				++it;
+			} else {
+				int64_t elapsedMs = nowMs - it->startedAtMs;
+				if(it->durationMs > 1000 && elapsedMs >= (int64_t)(it->durationMs - 400)) {
+					expiredToRelease.push_back(it->mp);
+					it = g_jukeboxes.erase(it);
+					continue;
+				}
+				if(mSeek && elapsedMs > 0) {
+					env->CallVoidMethod(it->mp, mSeek, (jint)elapsedMs);
+					jniClearEx(env);
+				}
+				if(mStart) { env->CallVoidMethod(it->mp, mStart); jniClearEx(env); }
+				++it;
+			}
+		}
+		env->DeleteLocalRef(cls);
 	}
-	env->DeleteLocalRef(cls);
+	for(jobject mp : expiredToRelease) releaseMediaPlayerAsync(vm, mp);
 }
 } // namespace
 
@@ -522,26 +555,35 @@ void oldpe_android_jukebox_play(int32_t x, int32_t y, int32_t z, const char* slu
 	JavaVM* vm = g_app->activity->vm;
 	oldpe_android_jukebox_stop(x, y, z);
 
+	int64_t startedMs = steadyNowMs() - (int64_t)(offsetSec > 0 ? offsetSec : 0) * 1000LL;
 	uint32_t gen;
 	{
 		std::lock_guard<std::mutex> lk(g_jbMutex);
 		gen = ++g_jbNextGen;
-		g_jukeboxes.push_back({x, y, z, gen, nullptr});
+		g_jukeboxes.push_back({x, y, z, gen, nullptr, startedMs, 0, -1.0f, -1.0f});
 	}
 	OldPENet::ServerAddress srv = OldPENet::server();
-	std::string hostPort = (srv.port == 80) ? srv.host : (srv.host + ":" + std::to_string(srv.port));
-	std::string url = "http://" + hostPort + "/music/" + std::string(slug) + ".mp3";
+	std::string url;
+	if(srv.port == 443) {
+		url = "https://" + srv.host + "/music/" + std::string(slug) + ".mp3";
+	} else if(srv.port == 80 || srv.port <= 0) {
+		url = "http://" + srv.host + "/music/" + std::string(slug) + ".mp3";
+	} else {
+		url = "http://" + srv.host + ":" + std::to_string(srv.port) + "/music/" + std::string(slug) + ".mp3";
+	}
 
-	std::thread([vm, x, y, z, gen, url, offsetSec]() {
+	std::thread([vm, x, y, z, gen, url, startedMs]() {
 		JniEnvScope js(vm);
 		JNIEnv* env = js.env;
 		if(!env) return;
 		jclass cls = env->FindClass("android/media/MediaPlayer");
-		if(!cls || jniClearEx(env)) return;
+		bool clsEx = jniClearEx(env);
+		if(!cls || clsEx) return;
 		jmethodID mInit = env->GetMethodID(cls, "<init>", "()V");
 		jmethodID mSetDs = env->GetMethodID(cls, "setDataSource", "(Ljava/lang/String;)V");
 		jmethodID mPrep = env->GetMethodID(cls, "prepare", "()V");
 		jmethodID mSeek = env->GetMethodID(cls, "seekTo", "(I)V");
+		jmethodID mDur = env->GetMethodID(cls, "getDuration", "()I");
 		jmethodID mVol = env->GetMethodID(cls, "setVolume", "(FF)V");
 		jmethodID mStart = env->GetMethodID(cls, "start", "()V");
 		jmethodID mRel = env->GetMethodID(cls, "release", "()V");
@@ -549,31 +591,78 @@ void oldpe_android_jukebox_play(int32_t x, int32_t y, int32_t z, const char* slu
 			env->DeleteLocalRef(cls);
 			return;
 		}
-		jobject mpLocal = env->NewObject(cls, mInit);
-		if(!mpLocal || jniClearEx(env)) {
+		jobject mpLocal = nullptr;
+		bool prepared = false;
+		for(int attempt = 0; attempt < 2 && !prepared; ++attempt) {
+			if(attempt > 0) {
+				std::this_thread::sleep_for(std::chrono::milliseconds(500));
+			}
+			mpLocal = env->NewObject(cls, mInit);
+			bool initEx = jniClearEx(env);
+			if(!mpLocal || initEx) {
+				if(mpLocal) env->DeleteLocalRef(mpLocal);
+				mpLocal = nullptr;
+				continue;
+			}
+			// Explicitly mark stream as MUSIC so Android/Quest audio focus & volume slider work reliably
+			jmethodID mStream = env->GetMethodID(cls, "setAudioStreamType", "(I)V");
+			bool streamEx = jniClearEx(env);
+			if(mStream && !streamEx) {
+				env->CallVoidMethod(mpLocal, mStream, (jint)3); // AudioManager.STREAM_MUSIC
+				jniClearEx(env);
+			}
+			jstring jurl = env->NewStringUTF(url.c_str());
+			env->CallVoidMethod(mpLocal, mSetDs, jurl);
+			env->DeleteLocalRef(jurl);
+			if(jniClearEx(env)) {
+				__android_log_print(ANDROID_LOG_WARN, "OldPE", "Jukebox setDataSource failed (attempt %d): %s", attempt + 1, url.c_str());
+				env->CallVoidMethod(mpLocal, mRel);
+				jniClearEx(env);
+				env->DeleteLocalRef(mpLocal);
+				mpLocal = nullptr;
+				continue;
+			}
+			env->CallVoidMethod(mpLocal, mPrep);
+			if(jniClearEx(env)) {
+				__android_log_print(ANDROID_LOG_WARN, "OldPE", "Jukebox prepare failed (attempt %d): %s", attempt + 1, url.c_str());
+				env->CallVoidMethod(mpLocal, mRel);
+				jniClearEx(env);
+				env->DeleteLocalRef(mpLocal);
+				mpLocal = nullptr;
+				continue;
+			}
+			prepared = true;
+		}
+		if(!prepared || !mpLocal) {
+			std::lock_guard<std::mutex> lk(g_jbMutex);
+			for(auto it = g_jukeboxes.begin(); it != g_jukeboxes.end(); ++it) {
+				if(it->x == x && it->y == y && it->z == z && it->gen == gen) {
+					g_jukeboxes.erase(it);
+					break;
+				}
+			}
 			env->DeleteLocalRef(cls);
 			return;
 		}
-		jstring jurl = env->NewStringUTF(url.c_str());
-		env->CallVoidMethod(mpLocal, mSetDs, jurl);
-		env->DeleteLocalRef(jurl);
-		if(jniClearEx(env)) {
+		int32_t durMs = mDur ? (int32_t)env->CallIntMethod(mpLocal, mDur) : 0;
+		jniClearEx(env);
+		int64_t liveElapsedMs = steadyNowMs() - startedMs;
+		if(durMs > 1000 && liveElapsedMs >= (int64_t)(durMs - 400)) {
 			env->CallVoidMethod(mpLocal, mRel);
 			jniClearEx(env);
 			env->DeleteLocalRef(mpLocal);
 			env->DeleteLocalRef(cls);
+			std::lock_guard<std::mutex> lk(g_jbMutex);
+			for(auto it = g_jukeboxes.begin(); it != g_jukeboxes.end(); ++it) {
+				if(it->x == x && it->y == y && it->z == z && it->gen == gen) {
+					g_jukeboxes.erase(it);
+					break;
+				}
+			}
 			return;
 		}
-		env->CallVoidMethod(mpLocal, mPrep);
-		if(jniClearEx(env)) {
-			env->CallVoidMethod(mpLocal, mRel);
-			jniClearEx(env);
-			env->DeleteLocalRef(mpLocal);
-			env->DeleteLocalRef(cls);
-			return;
-		}
-		if(offsetSec > 0 && mSeek) {
-			env->CallVoidMethod(mpLocal, mSeek, (jint)(offsetSec * 1000));
+		if(liveElapsedMs > 250 && mSeek) {
+			env->CallVoidMethod(mpLocal, mSeek, (jint)liveElapsedMs);
 			jniClearEx(env);
 		}
 
@@ -585,8 +674,11 @@ void oldpe_android_jukebox_play(int32_t x, int32_t y, int32_t z, const char* slu
 			for(auto& jb : g_jukeboxes) {
 				if(jb.x == x && jb.y == y && jb.z == z && jb.gen == gen) {
 					jb.mp = mpGlobal;
+					jb.durationMs = durMs;
 					float vl = 0.5f, vr = 0.5f;
 					calcJukeboxStereo(x, y, z, g_jbPx, g_jbPy, g_jbPz, g_jbYaw, g_jbMaster, vl, vr);
+					jb.lastVolL = vl;
+					jb.lastVolR = vr;
 					if(mVol) { env->CallVoidMethod(mpGlobal, mVol, vl, vr); jniClearEx(env); }
 					if(!g_jbPaused) { env->CallVoidMethod(mpGlobal, mStart); jniClearEx(env); }
 					keep = true;
@@ -608,13 +700,28 @@ void oldpe_android_jukebox_update_listener(float px, float py, float pz, float y
 	std::lock_guard<std::mutex> lk(g_jbMutex);
 	g_jbPx = px; g_jbPy = py; g_jbPz = pz; g_jbYaw = yawDeg; g_jbMaster = masterVol;
 	if(!vm || g_jukeboxes.empty()) return;
+
+	// Pre-check whether any active MediaPlayer's stereo volume changed enough to warrant JNI thread attach
+	bool anyChanged = false;
+	for(const auto& jb : g_jukeboxes) {
+		if(!jb.mp) continue;
+		float vl = 0.0f, vr = 0.0f;
+		calcJukeboxStereo(jb.x, jb.y, jb.z, px, py, pz, yawDeg, masterVol, vl, vr);
+		if(std::fabs(vl - jb.lastVolL) >= 0.005f || std::fabs(vr - jb.lastVolR) >= 0.005f) {
+			anyChanged = true;
+			break;
+		}
+	}
+	if(!anyChanged) return;
+
 	JniEnvScope js(vm);
 	JNIEnv* env = js.env;
 	if(!env) return;
 	jclass cls = env->FindClass("android/media/MediaPlayer");
 	if(!cls || jniClearEx(env)) return;
 	jmethodID mVol = env->GetMethodID(cls, "setVolume", "(FF)V");
-	if(!mVol || jniClearEx(env)) {
+	bool volEx = jniClearEx(env);
+	if(!mVol || volEx) {
 		env->DeleteLocalRef(cls);
 		return;
 	}
@@ -622,6 +729,9 @@ void oldpe_android_jukebox_update_listener(float px, float py, float pz, float y
 		if(!jb.mp) continue;
 		float vl = 0.0f, vr = 0.0f;
 		calcJukeboxStereo(jb.x, jb.y, jb.z, px, py, pz, yawDeg, masterVol, vl, vr);
+		if(std::fabs(vl - jb.lastVolL) < 0.005f && std::fabs(vr - jb.lastVolR) < 0.005f) continue;
+		jb.lastVolL = vl;
+		jb.lastVolR = vr;
 		env->CallVoidMethod(jb.mp, mVol, vl, vr);
 		jniClearEx(env);
 	}

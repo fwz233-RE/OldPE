@@ -17,6 +17,7 @@ void tickFps();
 void getHudStats(int* outFps, bool* outNetConnected, int* outPingMs, int* outRxBps, int* outTxBps);
 void setRegenState(int regenTicks, int fireShieldTicks);
 void setNowPlaying(const char* trackTitle);
+bool getNowPlaying(std::string* outText, float* outAlpha);
 void setFullscreenState(bool fs);
 bool getFullscreenState();
 bool toggleFullscreen(NinecraftApp* mc);

@@ -140,10 +140,21 @@ struct ActiveJukebox {
 	int32_t y = 0;
 	int32_t z = 0;
 	int32_t discIdx = 0; // 1..12
+	bool isNether = false;
 	double endMs = 0.0;
 	int32_t noteCooldown = 0;
 	int32_t ageTicks = 0;
 	bool seenBlock84 = false;
+	bool shownBanner = false;
+};
+
+struct JukeboxSeqRecord {
+	bool isNether = false;
+	int32_t x = 0;
+	int32_t y = 0;
+	int32_t z = 0;
+	int32_t lastSeq = 0;
+	double updatedMs = 0.0;
 };
 
 struct NoteParticle {
@@ -166,11 +177,46 @@ struct NoteParticle {
 };
 
 static std::vector<ActiveJukebox> s_activeJukeboxes;
+static std::vector<JukeboxSeqRecord> s_seqRecords;
 static constexpr int MAX_NOTES = 48;
 static NoteParticle s_notes[MAX_NOTES];
 static uint32_t s_rngState = 0x517CC1B7u;
 static bool s_prevNether = false;
 static int32_t s_listenerTickDiv = 0;
+
+static bool acceptJukeboxSeq(bool isNether, int32_t x, int32_t y, int32_t z, int32_t seq) {
+	if(seq <= 0) return true; // Sync / unsequenced packet
+	double nowMs = emscripten_get_now();
+	for(auto& rec : s_seqRecords) {
+		if(rec.isNether == isNether && rec.x == x && rec.y == y && rec.z == z) {
+			if(nowMs - rec.updatedMs > 15000.0) {
+				rec.lastSeq = seq;
+				rec.updatedMs = nowMs;
+				return true;
+			}
+			int32_t diff = (seq - rec.lastSeq) & 0x7F;
+			if(diff == 0 || diff >= 64) {
+				// Duplicate or stale out-of-order retransmission from dataPacketAlwaysRecover
+				return false;
+			}
+			rec.lastSeq = seq;
+			rec.updatedMs = nowMs;
+			return true;
+		}
+	}
+	if(s_seqRecords.size() > 64) {
+		s_seqRecords.erase(s_seqRecords.begin());
+	}
+	JukeboxSeqRecord rec;
+	rec.isNether = isNether;
+	rec.x = x;
+	rec.y = y;
+	rec.z = z;
+	rec.lastSeq = seq;
+	rec.updatedMs = nowMs;
+	s_seqRecords.push_back(rec);
+	return true;
+}
 
 static uint32_t nextNoteRand() {
 	s_rngState ^= s_rngState << 13;
@@ -310,20 +356,81 @@ void oldpe_jukebox_stop_all() {
 		s_activeJukeboxes.clear();
 		jsStopAllJukeboxes();
 	}
+	s_seqRecords.clear();
 	for(int i = 0; i < MAX_NOTES; ++i) {
 		s_notes[i].active = false;
 	}
 }
 
+static void purgeOtherDimensionJukeboxes(bool keepNether) {
+	for(auto it = s_activeJukeboxes.begin(); it != s_activeJukeboxes.end(); ) {
+		if(it->isNether != keepNether) {
+			jsStopJukebox(it->x, it->y, it->z);
+			it = s_activeJukeboxes.erase(it);
+		} else {
+			++it;
+		}
+	}
+}
+
 void oldpe_jukebox_handle_event(int32_t x, int32_t y, int32_t z, int32_t data, Minecraft* mc) {
-	// Sync dimension flag before registering new playback so entering Nether does not stop synced discs on next tick
-	if(g_oldpeNetherAtmosphere != s_prevNether) {
-		s_prevNether = g_oldpeNetherAtmosphere;
-		oldpe_jukebox_stop_all();
+	int32_t discIdx = data & 0xFF;
+	int32_t offsetSec = (data >> 8) & 0x7FFF;
+	bool pktIsNether = ((data >> 23) & 0x01) != 0;
+	int32_t seq = (data >> 24) & 0x7F;
+
+	// Special sentinel 254: server dimension sync — stop any jukeboxes not belonging to pktIsNether
+	if(discIdx == 254) {
+		purgeOtherDimensionJukeboxes(pktIsNether);
+		return;
 	}
 
-	int32_t discIdx = data & 0xFF;
-	int32_t offsetSec = (data >> 8) & 0xFFFF;
+	if(!acceptJukeboxSeq(pktIsNether, x, y, z, seq)) {
+		return;
+	}
+
+	if(discIdx < 1 || discIdx > 12) {
+		for(auto it = s_activeJukeboxes.begin(); it != s_activeJukeboxes.end(); ) {
+			if(it->x == x && it->y == y && it->z == z) {
+				it = s_activeJukeboxes.erase(it);
+			} else {
+				++it;
+			}
+		}
+		jsStopJukebox(x, y, z);
+		return;
+	}
+
+	const DiscMeta& d = kDiscs[discIdx - 1];
+	double nowMs = emscripten_get_now();
+	double remainingSec = d.durationSec - (double)offsetSec;
+	if(remainingSec <= 0.5) {
+		for(auto it = s_activeJukeboxes.begin(); it != s_activeJukeboxes.end(); ) {
+			if(it->x == x && it->y == y && it->z == z) {
+				it = s_activeJukeboxes.erase(it);
+			} else {
+				++it;
+			}
+		}
+		jsStopJukebox(x, y, z);
+		return;
+	}
+
+	// If an unsequenced sync packet arrives for a jukebox we are already playing at roughly the same offset,
+	// keep the current stream seamless instead of stopping and restarting it.
+	if(seq == 0 && offsetSec > 0) {
+		for(auto& existing : s_activeJukeboxes) {
+			if(existing.x == x && existing.y == y && existing.z == z &&
+			   existing.discIdx == discIdx && existing.isNether == pktIsNether) {
+				double curRemSec = (existing.endMs - nowMs) * 0.001;
+				if(std::fabs(curRemSec - remainingSec) < 3.0) {
+					existing.endMs = nowMs + remainingSec * 1000.0;
+					return;
+				}
+				break;
+			}
+		}
+	}
 
 	// Remove any existing entry for this position
 	for(auto it = s_activeJukeboxes.begin(); it != s_activeJukeboxes.end(); ) {
@@ -334,27 +441,16 @@ void oldpe_jukebox_handle_event(int32_t x, int32_t y, int32_t z, int32_t data, M
 		}
 	}
 
-	if(discIdx < 1 || discIdx > 12) {
-		jsStopJukebox(x, y, z);
-		return;
-	}
-
-	const DiscMeta& d = kDiscs[discIdx - 1];
-	double remainingSec = d.durationSec - (double)offsetSec;
-	if(remainingSec <= 0.5) {
-		jsStopJukebox(x, y, z);
-		return;
-	}
-
 	ActiveJukebox aj;
 	aj.x = x;
 	aj.y = y;
 	aj.z = z;
 	aj.discIdx = discIdx;
-	aj.endMs = emscripten_get_now() + remainingSec * 1000.0;
+	aj.isNether = pktIsNether;
+	aj.endMs = nowMs + remainingSec * 1000.0;
 	aj.noteCooldown = 2;
 	aj.ageTicks = 0;
-	s_activeJukeboxes.push_back(aj);
+	aj.shownBanner = false;
 
 	// Update listener pose BEFORE starting playback so initial distance attenuation is immediately accurate
 	if(mc && mc->player) {
@@ -364,30 +460,36 @@ void oldpe_jukebox_handle_event(int32_t x, int32_t y, int32_t z, int32_t data, M
 		float dz = mc->player->posZ - ((float)z + 0.5f);
 		if(dx * dx + dy * dy + dz * dz <= 64.0f * 64.0f) {
 			WebOverlayUI::setNowPlaying(d.nowPlaying);
+			aj.shownBanner = true;
 		}
 	}
 
+	s_activeJukeboxes.push_back(aj);
 	jsPlayJukebox(x, y, z, d.slug, offsetSec);
 }
 
 void oldpe_jukebox_tick(Minecraft* mc) {
-	if(!mc || !mc->level || !mc->player) {
+	if(!mc || !mc->level) {
 		oldpe_jukebox_stop_all();
+		return;
+	}
+	if(!mc->player) {
 		return;
 	}
 
 	bool isNether = g_oldpeNetherAtmosphere;
 	if(isNether != s_prevNether) {
 		s_prevNether = isNether;
-		oldpe_jukebox_stop_all();
+		purgeOtherDimensionJukeboxes(isNether);
 	}
 
 	double nowMs = emscripten_get_now();
 	for(auto it = s_activeJukeboxes.begin(); it != s_activeJukeboxes.end(); ) {
 		it->ageTicks++;
 		bool expired = (nowMs >= it->endMs);
+		bool wrongDim = (it->ageTicks >= 40 && it->isNether != isNether);
 		bool missingBlock = false;
-		if(!expired && mc->level->hasChunkAt(it->x, it->y, it->z)) {
+		if(!expired && !wrongDim && mc->level->hasChunkAt(it->x, it->y, it->z)) {
 			float dx = mc->player->posX - (float)it->x;
 			float dz = mc->player->posZ - (float)it->z;
 			if(dx * dx + dz * dz < 64.0f * 64.0f) {
@@ -399,16 +501,21 @@ void oldpe_jukebox_tick(Minecraft* mc) {
 				}
 			}
 		}
-		if(expired || missingBlock) {
+		if(expired || wrongDim || missingBlock) {
 			jsStopJukebox(it->x, it->y, it->z);
 			it = s_activeJukeboxes.erase(it);
 		} else {
+			float dx = mc->player->posX - ((float)it->x + 0.5f);
+			float dy = mc->player->posY - ((float)it->y + 0.5f);
+			float dz = mc->player->posZ - ((float)it->z + 0.5f);
+			float distSq = dx * dx + dy * dy + dz * dz;
+			if(!it->shownBanner && distSq <= 64.0f * 64.0f && it->discIdx >= 1 && it->discIdx <= 12) {
+				WebOverlayUI::setNowPlaying(kDiscs[it->discIdx - 1].nowPlaying);
+				it->shownBanner = true;
+			}
 			if(--it->noteCooldown <= 0) {
 				it->noteCooldown = 11 + (int32_t)(nextNoteRand() % 8u);
-				float dx = mc->player->posX - ((float)it->x + 0.5f);
-				float dy = mc->player->posY - ((float)it->y + 0.5f);
-				float dz = mc->player->posZ - ((float)it->z + 0.5f);
-				if(dx * dx + dy * dy + dz * dz <= 48.0f * 48.0f) {
+				if(distSq <= 48.0f * 48.0f) {
 					spawnNoteParticle(it->x, it->y, it->z);
 				}
 			}

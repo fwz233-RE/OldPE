@@ -1,6 +1,8 @@
 // GameRenderer hooks for OldPE VR: per-eye camera/projection, full 6-part VR body IK (shoulder-to-hand
 // arms with wrist roll, torso, walking/sneaking legs, armor overlays), held item rendering, and aiming laser.
 #include "VrState.hpp"
+#include "../../engine-patches/src/WebOverlayUI.hpp"
+#include <emscripten.h>
 
 #include <Minecraft.hpp>
 #include <entity/LocalPlayer.hpp>
@@ -375,8 +377,36 @@ static void renderLeftHandHud(Minecraft* mc, int eye) {
 		}
 	}
 
-	// 2. Active tip message (pure transparent shadow text above hotbar)
+	// 2. Active tip message & Jukebox Now Playing banner (pure transparent shadow text above hotbar)
 	float chatBottomY = barY - 11.0f;
+	std::string nowPlayingTxt;
+	float npAlpha = 0.0f;
+	if(WebOverlayUI::getNowPlaying(&nowPlayingTxt, &npAlpha)) {
+		float hue = std::fmod((float)(emscripten_get_now() * 0.00045), 1.0f);
+		float s = hue * 6.0f;
+		int hi = (int)std::floor(s);
+		float f = s - (float)hi;
+		float q = 1.0f - f;
+		float cr = 1.0f, cg = 1.0f, cb = 1.0f;
+		switch(hi % 6) {
+			case 0: cr = 1.0f; cg = 0.45f + 0.55f * f; cb = 0.45f; break;
+			case 1: cr = 0.45f + 0.55f * q; cg = 1.0f; cb = 0.45f; break;
+			case 2: cr = 0.45f; cg = 1.0f; cb = 0.45f + 0.55f * f; break;
+			case 3: cr = 0.45f; cg = 0.45f + 0.55f * q; cb = 1.0f; break;
+			case 4: cr = 0.45f + 0.55f * f; cg = 0.45f; cb = 1.0f; break;
+			default: cr = 1.0f; cg = 0.45f; cb = 0.45f + 0.55f * q; break;
+		}
+		uint32_t a8 = (uint32_t)(npAlpha * 255.0f) & 0xFFu;
+		if(a8 > 8) {
+			uint32_t r8 = (uint32_t)(cr * 255.0f) & 0xFFu;
+			uint32_t g8 = (uint32_t)(cg * 255.0f) & 0xFFu;
+			uint32_t b8 = (uint32_t)(cb * 255.0f) & 0xFFu;
+			uint32_t col = (a8 << 24) | (r8 << 16) | (g8 << 8) | b8;
+			float nw = (float)mc->font->width(nowPlayingTxt);
+			mc->font->drawShadow(nowPlayingTxt, -nw * 0.5f, chatBottomY, col);
+			chatBottomY -= 11.0f;
+		}
+	}
 	if(mc->gui.tipTimeLeft > 0.0f && !mc->gui.tipMessage.empty()) {
 		float fade = mc->gui.tipTimeLeft / 20.0f;
 		if(fade > 1.0f) fade = 1.0f;
@@ -532,7 +562,7 @@ static void renderRightHandHud(Minecraft* mc, int eye) {
 	int py = Mth::floor(player->posY - player->ridingHeight);
 	int pz = Mth::floor(player->posZ);
 	ItemInstance* sel = player->getSelectedItem();
-	if(sel && !sel->isNull() && sel->count > 0) {
+	if(sel && sel->itemClass && !sel->isNull() && sel->count > 0) {
 		std::string name = sel->getName();
 		if(name.size() > 16) name.resize(16);
 		std::snprintf(posBuf, sizeof(posBuf), "%d,%d,%d  %s", px, py, pz, name.c_str());
@@ -679,7 +709,7 @@ void oldpe_vr_render_hands(GameRenderer* gr, float pt) {
 	// ---- 3. Held Item / Block / Tool in Right Hand ----
 	if(g_vrRender.handActive[1]) {
 		ItemInstance* item = player->getSelectedItem();
-		if(item && !item->isNull() && item->count > 0 && gr->itemInHandRenderer) {
+		if(item && item->itemClass && !item->isNull() && item->count > 0 && gr->itemInHandRenderer) {
 			glLoadMatrixf(g_vrRender.view[e]);
 			glMultMatrixf(g_vrRender.handModel[1]);
 

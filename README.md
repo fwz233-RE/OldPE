@@ -61,7 +61,7 @@
 
 ```bash
 # 通过 ADB 安装到 Quest / PICO（也可直接用 SideQuest 或头显自带文件管理器安装）
-adb install -r oldpe-vr-1.0.0.apk
+adb install -r oldpe-vr-1.4.11.apk
 ```
 
 - **支持设备**：

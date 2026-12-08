@@ -1,9 +1,14 @@
 diff --git a/minecraftpe/headers/gui/Screen.hpp b/minecraftpe/headers/gui/Screen.hpp
-index 3fc6dfc..e3385d3 100644
+index 3fc6dfc..9074683 100644
 --- a/minecraftpe/headers/gui/Screen.hpp
 +++ b/minecraftpe/headers/gui/Screen.hpp
-@@ -43,6 +43,12 @@ struct Screen : public GuiComponent{
+@@ -41,8 +41,17 @@ struct Screen : public GuiComponent{
+ 	virtual bool_t hasClippingArea(struct IntRectangle&);
+ 	virtual bool_t isPauseScreen();
  	virtual bool_t isErrorScreen();
++	virtual bool_t isDeathScreen() const {
++		return 0;
++	}
  	virtual bool_t isInGameScreen();
  	virtual bool_t closeOnPlayerHurt();
 +	virtual bool_t wantsVirtualCursor() const {
@@ -62,10 +67,10 @@ index f309497..4b07683 100644
 +	}
  };
 diff --git a/minecraftpe/headers/gui/screens/DeathScreen.hpp b/minecraftpe/headers/gui/screens/DeathScreen.hpp
-index 4dfc663..7dfbb61 100644
+index 4dfc663..07c1bdb 100644
 --- a/minecraftpe/headers/gui/screens/DeathScreen.hpp
 +++ b/minecraftpe/headers/gui/screens/DeathScreen.hpp
-@@ -16,6 +16,9 @@ struct DeathScreen: Screen
+@@ -16,9 +16,15 @@ struct DeathScreen: Screen
  	virtual void init();
  	virtual void setupPositions();
  	virtual void tick();
@@ -75,6 +80,12 @@ index 4dfc663..7dfbb61 100644
  	virtual bool_t renderGameBehind() {
  		return 1;
  	}
++	virtual bool_t isDeathScreen() const override {
++		return 1;
++	}
+ 	virtual void buttonClicked(Button*);
+ 
+ };
 diff --git a/minecraftpe/headers/gui/screens/FurnaceScreen.hpp b/minecraftpe/headers/gui/screens/FurnaceScreen.hpp
 index 0eb1620..081e7bb 100644
 --- a/minecraftpe/headers/gui/screens/FurnaceScreen.hpp
@@ -103,10 +114,10 @@ index eaa83e8..7eca96b 100644
 +	}
  };
 diff --git a/minecraftpe/headers/gui/screens/PaneCraftingScreen.hpp b/minecraftpe/headers/gui/screens/PaneCraftingScreen.hpp
-index 36d881c..88877c2 100644
+index 36d881c..cbd7d85 100644
 --- a/minecraftpe/headers/gui/screens/PaneCraftingScreen.hpp
 +++ b/minecraftpe/headers/gui/screens/PaneCraftingScreen.hpp
-@@ -43,6 +43,9 @@ struct PaneCraftingScreen: Screen, IItemPaneCallback
+@@ -43,11 +43,15 @@ struct PaneCraftingScreen: Screen, IItemPaneCallback
  	virtual ~PaneCraftingScreen();
  	virtual void render(int32_t, int32_t, float);
  	virtual void init();
@@ -116,6 +127,12 @@ index 36d881c..88877c2 100644
  	virtual void setupPositions();
  	virtual bool_t handleBackEvent(bool_t);
  	virtual void tick();
+ 	virtual bool_t renderGameBehind();
+ 	virtual bool_t closeOnPlayerHurt();
++	virtual void onInternetUpdate();
+ 	virtual void buttonClicked(Button*);
+ 	virtual void onItemSelected(const ItemPane*, int32_t);
+ 	virtual std::vector<CItem*>* getItems(const ItemPane*);
 diff --git a/minecraftpe/headers/gui/screens/Touch_IngameBlockSelectionScreen.hpp b/minecraftpe/headers/gui/screens/Touch_IngameBlockSelectionScreen.hpp
 index 190a80e..17ac0aa 100644
 --- a/minecraftpe/headers/gui/screens/Touch_IngameBlockSelectionScreen.hpp
@@ -140,6 +157,18 @@ index 190a80e..17ac0aa 100644
 +		}
  	};
  }
+diff --git a/minecraftpe/headers/inventory/ChestMenu.hpp b/minecraftpe/headers/inventory/ChestMenu.hpp
+index fa65404..deb012d 100644
+--- a/minecraftpe/headers/inventory/ChestMenu.hpp
++++ b/minecraftpe/headers/inventory/ChestMenu.hpp
+@@ -18,6 +18,6 @@ struct ChestMenu: ContainerMenu
+ 	virtual ~ChestMenu() {
+ 	}
+ 	virtual bool_t tileEntityDestroyedIsInvalid(int32_t a2) {
+-		return this->field_1C == a2 || this->field_28 == a2;
++		return this->field_1C == a2 || this->field_28 == a2 || (this->field_24 && this->field_24->pair && this->field_24->pair->id == a2);
+ 	}
+ };
 diff --git a/minecraftpe/headers/level/MultiPlayerLevel.hpp b/minecraftpe/headers/level/MultiPlayerLevel.hpp
 index a32254d..32e513d 100644
 --- a/minecraftpe/headers/level/MultiPlayerLevel.hpp
@@ -318,6 +347,18 @@ index a07ce58..fd93629 100644
  	}
  	virtual void handle(const RakNet::RakNetGUID& a2, NetEventCallback* a3) {
  		a3->handle(a2, this);
+diff --git a/minecraftpe/headers/rendering/LevelRenderer.hpp b/minecraftpe/headers/rendering/LevelRenderer.hpp
+index ff12728..e06fa17 100644
+--- a/minecraftpe/headers/rendering/LevelRenderer.hpp
++++ b/minecraftpe/headers/rendering/LevelRenderer.hpp
+@@ -122,6 +122,7 @@ struct LevelRenderer: LevelListener, AppPlatform::Listener
+ 	virtual Particle* addParticle(ParticleType, float, float, float, float, float, float, int32_t);
+ 	virtual void playSound(const std::string& sound, float, float, float, float distMultiplier, float);
+ 	virtual void entityAdded(Entity*);
++	virtual void entityRemoved(Entity*);
+ 	virtual void levelEvent(Player*, int32_t, int32_t, int32_t, int32_t, int32_t);
+ 	virtual void onAppSuspended();
+ 	virtual void onAppResumed();
 diff --git a/minecraftpe/headers/rendering/entity/SpiderRenderer.hpp b/minecraftpe/headers/rendering/entity/SpiderRenderer.hpp
 index 97ca705..5f647ad 100644
 --- a/minecraftpe/headers/rendering/entity/SpiderRenderer.hpp
@@ -330,10 +371,45 @@ index 97ca705..5f647ad 100644
  
  		this->bindTexture("mob/spider_eyes.png");
  		glColor4f(1, 1, 1, 1);
+diff --git a/minecraftpe/headers/tile/TreeTile.hpp b/minecraftpe/headers/tile/TreeTile.hpp
+index c780c5f..17c796c 100644
+--- a/minecraftpe/headers/tile/TreeTile.hpp
++++ b/minecraftpe/headers/tile/TreeTile.hpp
+@@ -57,7 +57,7 @@ struct TreeTile : RotatedPillarTile{
+ 		return 1;
+ 	}
+ 	virtual std::string getTypeDescriptionId(int32_t a2) {
+-		return Tile::WOOD_NAMES[a2 & 7];
++		return Tile::WOOD_NAMES[a2 & 3];
+ 	}
+ 	virtual int32_t getSpawnResourcesAuxValue(int32_t a2) {
+ 		return a2 & 3;
+diff --git a/minecraftpe/headers/tile/WoodSlabTile.hpp b/minecraftpe/headers/tile/WoodSlabTile.hpp
+index 1a4db5d..82f9bd7 100644
+--- a/minecraftpe/headers/tile/WoodSlabTile.hpp
++++ b/minecraftpe/headers/tile/WoodSlabTile.hpp
+@@ -23,7 +23,7 @@ struct WoodSlabTile : SlabTile{
+ 		return Tile::woodSlabHalf->blockID;
+ 	}
+ 	virtual std::string getTypeDescriptionId(int32_t a2) {
+-		return Tile::WOOD_NAMES[a2 & 7];
++		return Tile::WOOD_NAMES[a2 & 3];
+ 	}
+ 	virtual int32_t getSpawnResourcesAuxValue(int32_t a2) {
+ 		return a2 & 7;
 diff --git a/minecraftpe/impl/Minecraft.cpp b/minecraftpe/impl/Minecraft.cpp
-index b7ff204..38d6143 100644
+index b7ff204..894cb7d 100644
 --- a/minecraftpe/impl/Minecraft.cpp
 +++ b/minecraftpe/impl/Minecraft.cpp
+@@ -249,7 +249,7 @@ void Minecraft::handleBuildAction(struct BuildActionIntention* a2) {
+ 			goto LABEL_27;
+ 		}
+ 
+-		if(hitType == 1) {
++		if(hitType == 1 && this->selectedObject.entity && !this->selectedObject.entity->isDead) {
+ 			if((a2->field_0 & 8) != 0) {
+ 				this->player->swing();
+ 				InteractPacket v23(this->player->entityId, this->selectedObject.entity->entityId, 2);
 @@ -462,6 +462,15 @@ void Minecraft::_levelGenerated(void) {
  	this->progressMessageIndex = 0;
  }
@@ -367,7 +443,27 @@ index b7ff204..38d6143 100644
  	bool field_CF4; // r5
  	bool v7; // r7
  	LevelStorage* ls; // r0
-@@ -1005,6 +1023,10 @@ void Minecraft::tick(int32_t a2, int32_t a3) {
+@@ -970,11 +988,15 @@ void Minecraft::tick(int32_t a2, int32_t a3) {
+ 	}
+ 	if(this->field_D08 > 0) this->field_D08 -= 1;
+ 
+-	if(!this->currentScreen) {
+-		if(this->player) {
+-			if(this->player->health <= 0) {
+-				this->setScreen(new DeathScreen());
++	if(this->player && this->player->health <= 0) {
++		Screen* cur = this->currentScreen.get();
++		if(!cur) {
++			this->setScreen(new DeathScreen());
++		} else if(!cur->isDeathScreen() && !cur->isErrorScreen()) {
++			if(this->player->currentContainer) {
++				this->player->closeContainer();
+ 			}
++			this->setScreen(new DeathScreen());
+ 		}
+ 	}
+ 
+@@ -1005,6 +1027,10 @@ void Minecraft::tick(int32_t a2, int32_t a3) {
  			if(!this->field_16C) {
  				this->gameRenderer->tick(a2, a3);
  				this->levelRenderer->tick();
@@ -455,10 +551,96 @@ index 42a6e5b..cddf34b 100644
  	if(!this->level->isClient && this->getSwellDir() != 2) {
  		float x = a2->posX + 0.5f;
 diff --git a/minecraftpe/impl/entity/Entity.cpp b/minecraftpe/impl/entity/Entity.cpp
-index 9653417..781a103 100644
+index 9653417..e6d7733 100644
 --- a/minecraftpe/impl/entity/Entity.cpp
 +++ b/minecraftpe/impl/entity/Entity.cpp
-@@ -1188,7 +1188,7 @@ void Entity::setPos(EntityPos* pos) {
+@@ -198,6 +198,11 @@ void Entity::setOnFire(int32_t seconds) {
+ 	if(newFire > fire) fire = newFire;
+ 	this->fire = fire;
+ }
++extern bool g_oldpeNetherAtmosphere;
++extern float oldpe_weather_get_rain_level(float alpha);
++extern float oldpe_weather_get_thunder_level(float alpha);
++extern float oldpe_weather_get_lightning_flash(float alpha);
++
+ float Entity::setupLighting(bool_t a2, float a3) {
+ 	float v6; // r0
+ 	float v7; // s16
+@@ -232,6 +237,14 @@ float Entity::setupLighting(bool_t a2, float a3) {
+ 	}
+ 	if(a2) {
+ 		v8 = this->isSkyLit(a3);
++		float overcast = 0.0f;
++		if(v8 && !g_oldpeNetherAtmosphere) {
++			float rain = oldpe_weather_get_rain_level(a3);
++			float thunder = oldpe_weather_get_thunder_level(a3);
++			overcast = rain > thunder ? rain : thunder;
++			if(overcast < 0.0f) overcast = 0.0f;
++			else if(overcast > 1.0f) overcast = 1.0f;
++		}
+ 
+ 		Vec3 result = v8 ? this->level->getSunlightDirection(a3) : Vec3(0.5, 1.0, 0.5).normalized(); // [sp+14h] [bp-9Ch] BYREF
+ 		x = result.x;
+@@ -242,8 +255,16 @@ float Entity::setupLighting(bool_t a2, float a3) {
+ 			x = Vec3::NEG_UNIT_Y.x;
+ 			y = Vec3::NEG_UNIT_Y.y;
+ 			z = Vec3::NEG_UNIT_Y.z;
++			overcast = 0.0f;
+ 		} else if(!v8) {
+ 			v7 = v7 * 1.3;
++		} else if(overcast > 0.001f) {
++			// Diffuse hidden sun direction into soft overhead overcast skylight so rain/thunder
++			// animals never get pitch-black back/sides when the hidden sun is low or below horizon.
++			float dirBlend = overcast * 0.85f;
++			x = x * (1.0f - dirBlend) + 0.15f * dirBlend;
++			y = y * (1.0f - dirBlend) + 0.977f * dirBlend;
++			z = z * (1.0f - dirBlend) + 0.15f * dirBlend;
+ 		}
+ 		field_78 = this->field_78;
+ 		Vec3 ret = (field_78 == 0.0 && this->field_7C == 0.0 && this->field_80 == 0.0) ? Vec3(x, y, z) : Vec3(field_78 + (float)((float)(x - field_78) * 0.1), this->field_7C + (float)((float)(y - this->field_7C) * 0.1), this->field_80 + (float)((float)(z - this->field_80) * 0.1)); // [sp+70h] [bp-40h] BYREF
+@@ -321,15 +342,36 @@ float Entity::setupLighting(bool_t a2, float a3) {
+ 		}
+ 		_ret[2] = v18;
+ 		_ret[3] = 1.0;
+-		glLightfv(0x4000u, 0x1201u, _ret);
++
+ 		v19 = this->field_84.g;
+ 		v20 = this->field_84.r;
+-		_ret[3] = 1.0;
+ 		v21 = (float)(v7 + v7) + 0.5;
+ 		v22 = v21 * this->field_84.b;
+-		_ret[1] = v21 * v19;
+-		_ret[2] = v22;
+-		_ret[0] = v20 * v21;
++		float ambR = v20 * v21;
++		float ambG = v21 * v19;
++		float ambB = v22;
++
++		if(overcast > 0.001f) {
++			float flash = oldpe_weather_get_lightning_flash(a3);
++			float effV = v7 + flash * 0.35f;
++			if(effV > 1.0f) effV = 1.0f;
++			// Match terrain block top/side brightness (v7 / 0.8*v7) under overcast rain/thunder
++			// instead of collapsing cubically with darkened skyColor * v7^2.
++			float ovDiffBase = 0.42f * effV;
++			float ovAmbBase = 3.40f * effV;
++			_ret[0] = _ret[0] * (1.0f - overcast) + (ovDiffBase * 0.95f) * overcast;
++			_ret[1] = _ret[1] * (1.0f - overcast) + (ovDiffBase * 0.97f) * overcast;
++			_ret[2] = _ret[2] * (1.0f - overcast) + (ovDiffBase * 1.00f) * overcast;
++			ambR = ambR * (1.0f - overcast) + (ovAmbBase * 0.95f) * overcast;
++			ambG = ambG * (1.0f - overcast) + (ovAmbBase * 0.97f) * overcast;
++			ambB = ambB * (1.0f - overcast) + (ovAmbBase * 1.00f) * overcast;
++		}
++
++		glLightfv(0x4000u, 0x1201u, _ret);
++		_ret[0] = ambR;
++		_ret[1] = ambG;
++		_ret[2] = ambB;
++		_ret[3] = 1.0;
+ 		glLightfv(0x4000u, 0x1200u, _ret);
+ 		v23 = 1.0;
+ 		v24 = 1.0;
+@@ -1188,7 +1230,7 @@ void Entity::setPos(EntityPos* pos) {
  }
  void Entity::resetPos(bool_t a2) {
  	if(this->level) {
@@ -467,11 +649,102 @@ index 9653417..781a103 100644
  			this->setPos(this->posX, this->posY, this->posZ);
  			if(this->level->getCubes(this, this->boundingBox, 0)->size() == 0) break;
  			this->posY = this->posY + 1.0;
+diff --git a/minecraftpe/impl/entity/FallingTile.cpp b/minecraftpe/impl/entity/FallingTile.cpp
+index 321c56c..b5ff63b 100644
+--- a/minecraftpe/impl/entity/FallingTile.cpp
++++ b/minecraftpe/impl/entity/FallingTile.cpp
+@@ -118,9 +118,9 @@ int32_t FallingTile::getEntityTypeId() const{
+ 	return 66;
+ }
+ void FallingTile::readAdditionalSaveData(CompoundTag* a2) {
+-	this->blockID = a2->getByte("Tile");
+-	this->blockMetaMaybe = a2->getByte("Data");
+-	this->fallTime = a2->getByte("Time");
++	this->blockID = (uint8_t)a2->getByte("Tile");
++	this->blockMetaMaybe = (uint8_t)a2->getByte("Data");
++	this->fallTime = (uint8_t)a2->getByte("Time");
+ }
+ void FallingTile::addAdditonalSaveData(CompoundTag* a2) {
+ 	a2->putByte("Tile", this->blockID);
 diff --git a/minecraftpe/impl/entity/LocalPlayer.cpp b/minecraftpe/impl/entity/LocalPlayer.cpp
-index c23ebbb..5e34c46 100644
+index c23ebbb..565ad47 100644
 --- a/minecraftpe/impl/entity/LocalPlayer.cpp
 +++ b/minecraftpe/impl/entity/LocalPlayer.cpp
-@@ -352,12 +352,25 @@ void LocalPlayer::actuallyHurt(int32_t a2) {
+@@ -35,6 +35,31 @@
+ #include <perf/Stopwatch.hpp>
+ #include <level/Level.hpp>
+ 
++static const LocalPlayer* s_lastEquipPlayer = nullptr;
++static int32_t s_lastLinkedSlot = -999;
++
++void oldpe_sync_local_player_equipment(LocalPlayer* lp) {
++	if(!lp || !lp->level || !lp->level->isClient || !lp->inventory || !lp->minecraft || !lp->minecraft->rakNetInstance) {
++		return;
++	}
++	if(s_lastEquipPlayer != lp) {
++		s_lastEquipPlayer = lp;
++		s_lastLinkedSlot = -999;
++	}
++	ItemInstance* sel = lp->inventory->getSelected();
++	int32_t id = (sel && !sel->isNull() && sel->count > 0) ? sel->getId() : 0;
++	int32_t auxv = (sel && !sel->isNull() && sel->count > 0) ? sel->getAuxValue() : 0;
++	int32_t ls = lp->inventory->getLinkedSlot(lp->inventory->selectedSlot);
++	int32_t wireSlot = (id > 0 && ls >= lp->inventory->getLinkedSlotsCount()) ? ls : 0;
++	if((lp->currentItemID != id) || (lp->currentItemMeta != auxv) || (s_lastLinkedSlot != wireSlot)) {
++		lp->currentItemID = id;
++		lp->currentItemMeta = auxv;
++		s_lastLinkedSlot = wireSlot;
++		PlayerEquipmentPacket v23(lp->entityId, id, auxv, wireSlot);
++		lp->minecraft->rakNetInstance->send(v23);
++	}
++}
++
+ LocalPlayer::LocalPlayer(Minecraft* a2, Level* a3, User* a4, int32_t a5, bool_t a6)
+ 	: Player(a3, a6)
+ 	, inventoryMenu(this->inventory) {
+@@ -43,6 +68,8 @@ LocalPlayer::LocalPlayer(Minecraft* a2, Level* a3, User* a4, int32_t a5, bool_t
+ 	this->minecraft = a2;
+ 	this->currentItemID = -1;
+ 	this->currentItemMeta = -1;
++	s_lastEquipPlayer = this;
++	s_lastLinkedSlot = -999;
+ 	this->lastSentHeadYaw = 1000000.0;
+ 	this->lastSentArmorHash = 0;
+ 	this->dimension = a5;
+@@ -266,31 +293,7 @@ void LocalPlayer::tick() {
+ 				}
+ 			}
+ 		}
+-		ItemInstance* sel = this->inventory->getSelected();
+-		int32_t auxv, id;
+-		if(sel) {
+-			if(sel->count <= 0) {
+-				id = 0;
+-			} else {
+-				id = sel->getId();
+-			}
+-			if(sel->count > 0) {
+-				auxv = sel->getAuxValue();
+-			} else {
+-				auxv = 0;
+-			}
+-		} else {
+-			id = 0;
+-			auxv = 0;
+-		}
+-
+-		if((this->currentItemID != id) || (this->currentItemMeta != auxv)) {
+-			this->currentItemID = id;
+-			this->currentItemMeta = auxv;
+-			int32_t ls = this->inventory->getLinkedSlot(this->inventory->selectedSlot);
+-			PlayerEquipmentPacket v23(this->entityId, id, auxv, ls);
+-			this->minecraft->rakNetInstance->send(v23);
+-		}
++		oldpe_sync_local_player_equipment(this);
+ 	}
+ 	this->updateArmorTypeHash();
+ 	if(!this->minecraft->currentScreen) {
+@@ -352,12 +355,25 @@ void LocalPlayer::actuallyHurt(int32_t a2) {
  	}
  	Mob::actuallyHurt(a2);
  }
@@ -570,8 +843,20 @@ index 8742819..5ff07b6 100644
  	Entity::tick();
  }
  void Mob::heal(int32_t a2) {
+diff --git a/minecraftpe/impl/entity/Painting.cpp b/minecraftpe/impl/entity/Painting.cpp
+index e3bc999..01f4e86 100644
+--- a/minecraftpe/impl/entity/Painting.cpp
++++ b/minecraftpe/impl/entity/Painting.cpp
+@@ -6,6 +6,7 @@
+ 
+ Painting::Painting(Level* a2)
+ 	: HangingEntity(a2) {
++	this->motive = Motive::DefaultImage;
+ 	this->entityRenderId = PAINTING;
+ }
+ Painting::Painting(Level* a2, int32_t a3, int32_t a4, int32_t a5, int32_t a6)
 diff --git a/minecraftpe/impl/entity/Player.cpp b/minecraftpe/impl/entity/Player.cpp
-index 93ffa57..9ca0f9b 100644
+index 93ffa57..0f865c4 100644
 --- a/minecraftpe/impl/entity/Player.cpp
 +++ b/minecraftpe/impl/entity/Player.cpp
 @@ -599,18 +599,23 @@ void Player::addAdditonalSaveData(CompoundTag* a2) {
@@ -604,6 +889,35 @@ index 93ffa57..9ca0f9b 100644
  	}
  	if(a2) {
  		float v7 = (this->field_14C + this->yaw) * Mth::PI / 180.0f;
+@@ -838,6 +843,7 @@ int32_t Player::startSleepInBed(int32_t x, int32_t y, int32_t z) {
+ 	this->sleeping = 1;
+ 	this->sleepingCounter = 0;
+ 	this->bedPosition = Pos(x, y, z);
++	this->field_BA8 = 0;
+ 
+ 	this->motionY = 0.0f;
+ 	this->motionZ = 0.0f;
+@@ -860,14 +866,18 @@ void Player::stopSleepInBed(bool_t a2, bool_t a3, bool_t a4) {
+ 	if(this->isSleeping()) {
+ 		this->setSize(0.6f, 1.8f);
+ 		this->setDefaultHeadHeight();
++		this->field_BA8 = 0;
+ 		level = this->level;
+ 		Pos v17 = this->bedPosition;
+ 		if(level->getTile(v17.x, v17.y, v17.z) == Tile::bed->blockID) {
+ 			BedTile::setOccupied(this->level, this->bedPosition.x, this->bedPosition.y, this->bedPosition.z, 0);
+-			if(!BedTile::findStandUpPosition(this->level, this->bedPosition.x, this->bedPosition.y, this->bedPosition.z, 0, v17)) {
++			if(BedTile::findStandUpPosition(this->level, this->bedPosition.x, this->bedPosition.y, this->bedPosition.z, 0, v17)) {
++				this->setPos(v17.x + 0.5f, (v17.y + this->ridingHeight) + 0.1f, v17.z + 0.5f);
++			} else {
+ 				v17 = this->bedPosition;
++				float safeOffY = level->isSolidBlockingTile(v17.x, v17.y + 2, v17.z) ? 0.1f : 0.5625f;
++				this->setPos(v17.x + 0.5f, (v17.y + this->ridingHeight) + safeOffY, v17.z + 0.5f);
+ 			}
+-			this->setPos(v17.x + 0.5f, (v17.y + this->ridingHeight) + 0.1f, v17.z + 0.5f);
+ 		}
+ 		v12 = this->level;
+ 		this->sleeping = 0;
 diff --git a/minecraftpe/impl/entity/data/SynchedEntityData.cpp b/minecraftpe/impl/entity/data/SynchedEntityData.cpp
 index f46dc03..6996149 100644
 --- a/minecraftpe/impl/entity/data/SynchedEntityData.cpp
@@ -671,11 +985,53 @@ index f46dc03..6996149 100644
  						if(!(((DataItem2<Pos>*)ptr)->value == ((DataItem2<Pos>*)d->second)->value)) {
  							((DataItem2<Pos>*)d->second)->value = ((DataItem2<Pos>*)ptr)->value;
  							d->second->dirty = 1;
+diff --git a/minecraftpe/impl/entity/player/gamemode/GameMode.cpp b/minecraftpe/impl/entity/player/gamemode/GameMode.cpp
+index 29d1ca3..570a5e1 100644
+--- a/minecraftpe/impl/entity/player/gamemode/GameMode.cpp
++++ b/minecraftpe/impl/entity/player/gamemode/GameMode.cpp
+@@ -15,6 +15,8 @@
+ #include <tile/material/Material.hpp>
+ #include <inventory/Inventory.hpp>
+ 
++extern void oldpe_sync_local_player_equipment(LocalPlayer* lp);
++
+ void GameMode::releaseUsingItem(Player* a2) {
+ 	if(this->minecraft->level->isClient) {
+ 		PlayerActionPacket pk(a2->entityId, 0, 0, 0, 0, 5);
+@@ -90,6 +92,9 @@ bool_t GameMode::useItemOn(Player* player, Level* level, ItemInstance* a4, int32
+ 	float faceZ = a9.z - (float)z;
+ 	ItemInstance* sel = player->inventory->getSelected();
+ 	if(level->isClient) {
++		if(player == this->minecraft->player) {
++			oldpe_sync_local_player_equipment(this->minecraft->player);
++		}
+ 		UseItemPacket v24(player, x, y, z, face, faceX, faceY, faceZ, sel);
+ 		this->minecraft->rakNetInstance->send(v24);
+ 	}
+@@ -112,6 +117,9 @@ bool_t GameMode::useItem(Player* a2, Level* a3, ItemInstance* a4) {
+ 	int32_t count;	  // r9
+ 	ItemInstance* v9; // r8
+ 
++	if(a3->isClient && a2 == this->minecraft->player) {
++		oldpe_sync_local_player_equipment(this->minecraft->player);
++	}
+ 	count = a4->count;
+ 	v9 = a4->use(a3, a2);
+ 	if(a3->isClient) {
 diff --git a/minecraftpe/impl/gui/Gui.cpp b/minecraftpe/impl/gui/Gui.cpp
-index c5d75df..0234f39 100644
+index c5d75df..120e6b2 100644
 --- a/minecraftpe/impl/gui/Gui.cpp
 +++ b/minecraftpe/impl/gui/Gui.cpp
-@@ -559,8 +559,6 @@ void Gui::renderChatMessages(int32_t a2, int32_t a3, uint32_t a4, bool_t a5, str
+@@ -145,6 +145,8 @@ void Gui::onConfigChanged(const Config& a2) {
+ 	} else {
+ 		this->slotsAmount = 9;
+ 	}
++	extern void oldpe_set_visible_hotbar_slots(int32_t count);
++	oldpe_set_visible_hotbar_slots(this->slotsAmount - 1);
+ 	this->field_18 = a2.field_10;
+ }
+ RectangleArea Gui::getRectangleArea(int32_t a3) {
+@@ -559,8 +561,6 @@ void Gui::renderChatMessages(int32_t a2, int32_t a3, uint32_t a4, bool_t a5, str
  					int v21 = (int)((v20 * v20) * 255);
  					if(v21 > 0) {
  						if(v7 <= 10) {
@@ -684,7 +1040,7 @@ index c5d75df..0234f39 100644
  							Color4* v22;
  							if(str->message[0] == '/') {
  								v22 = &Color4::GREY;
-@@ -568,7 +566,57 @@ void Gui::renderChatMessages(int32_t a2, int32_t a3, uint32_t a4, bool_t a5, str
+@@ -568,7 +568,57 @@ void Gui::renderChatMessages(int32_t a2, int32_t a3, uint32_t a4, bool_t a5, str
  								v22 = &Color4::WHITE;
  							}
  							Color4 v27(v22->r, v22->g, v22->b, 0);
@@ -809,10 +1165,26 @@ index 86ef69f..32ad502 100644
  void ArmorScreen::buttonClicked(Button* a2) {
  	if(a2 == &this->backButton) {
 diff --git a/minecraftpe/impl/gui/screens/ChestScreen.cpp b/minecraftpe/impl/gui/screens/ChestScreen.cpp
-index db43f3c..b2f2d1f 100644
+index db43f3c..598ea2b 100644
 --- a/minecraftpe/impl/gui/screens/ChestScreen.cpp
 +++ b/minecraftpe/impl/gui/screens/ChestScreen.cpp
-@@ -325,7 +325,8 @@ bool_t ChestScreen::renderGameBehind() {
+@@ -314,6 +314,15 @@ void ChestScreen::setupPositions() {
+ 	this->setupPane();
+ }
+ void ChestScreen::tick() {
++	if(!this->tileEntity || this->tileEntity->isRemoved()) {
++		if(this->minecraft && this->minecraft->player) {
++			this->minecraft->player->closeContainer();
++		}
++		return;
++	}
++	if((int32_t)this->field_15C.size() != this->tileEntity->getContainerSize()) {
++		this->needsSetup = 1;
++	}
+ 	if(this->field_138) this->field_138->tick();
+ 	if(this->field_13C) this->field_13C->tick();
+ 	if(this->needsSetup) {
+@@ -325,7 +334,8 @@ bool_t ChestScreen::renderGameBehind() {
  	return 0;
  }
  void ChestScreen::onInternetUpdate() {
@@ -822,6 +1194,36 @@ index db43f3c..b2f2d1f 100644
  }
  void ChestScreen::buttonClicked(Button* a2) {
  	if(&this->field_60 == a2) {
+@@ -348,14 +358,25 @@ bool_t ChestScreen::isAllowed(int32_t) {
+ }
+ std::vector<const ItemInstance*> ChestScreen::getItems(const Touch::InventoryPane* a3) {
+ 	if(this->field_138 == a3) {
+-		for(int32_t i = 9;; ++i) {
+-			if(i >= this->minecraft->player->inventory->getContainerSize()) break;
+-			//TODO check
++		int32_t invSz = this->minecraft->player->inventory->getContainerSize();
++		if((int32_t)this->field_150.size() < invSz - 9 && invSz > 9) {
++			this->field_150.resize(invSz - 9, 0);
++		}
++		for(int32_t i = 9; i < invSz && (i - 9) < (int32_t)this->field_150.size(); ++i) {
+ 			this->field_150[i-9] = this->minecraft->player->inventory->getItem(i);
+ 		}
+ 		return std::vector<const ItemInstance*>(this->field_150);
+ 	} else {
+-		for(int32_t j = 0; j < this->tileEntity->getContainerSize(); ++j) {
++		if(!this->tileEntity || this->tileEntity->isRemoved()) {
++			this->field_15C.clear();
++			return std::vector<const ItemInstance*>();
++		}
++		int32_t chestSz = this->tileEntity->getContainerSize();
++		if((int32_t)this->field_15C.size() != chestSz) {
++			this->field_15C.assign(chestSz, 0);
++			this->needsSetup = 1;
++		}
++		for(int32_t j = 0; j < chestSz; ++j) {
+ 			this->field_15C[j] = this->tileEntity->getItem(j);
+ 		}
+ 		return std::vector<const ItemInstance*>(this->field_15C);
 diff --git a/minecraftpe/impl/gui/screens/CreativeInventoryScreen.cpp b/minecraftpe/impl/gui/screens/CreativeInventoryScreen.cpp
 index 2dc2a40..bdc8178 100644
 --- a/minecraftpe/impl/gui/screens/CreativeInventoryScreen.cpp
@@ -883,7 +1285,7 @@ index 2dc2a40..bdc8178 100644
  }
  
 diff --git a/minecraftpe/impl/gui/screens/FurnaceScreen.cpp b/minecraftpe/impl/gui/screens/FurnaceScreen.cpp
-index 2a39bf2..ecd587d 100644
+index 2a39bf2..a5a1260 100644
 --- a/minecraftpe/impl/gui/screens/FurnaceScreen.cpp
 +++ b/minecraftpe/impl/gui/screens/FurnaceScreen.cpp
 @@ -97,7 +97,7 @@ bool_t FurnaceScreen::handleAddItem(int32_t a2, const ItemInstance* a3) {
@@ -895,6 +1297,26 @@ index 2a39bf2..ecd587d 100644
  		int32_t v12 = v6->getMaxStackSize() - v6->count;
  		if(v12 <= 0) {
  			return 0;
+@@ -186,7 +186,7 @@ ItemInstance FurnaceScreen::moveOver(const ItemInstance* a3, int32_t a4) {
+ 	int32_t auxv = a3->getAuxValue();
+ 	ItemInstance v13(a3->itemClass, v7, auxv);
+ 	int32_t esc = this->minecraft->player->inventory->getEmptySlotsCount();
+-	if(this->minecraft->player->inventory->removeResource(v13)) {
++	if(this->minecraft->player->inventory->removeResource(v13, 1) == 0) {
+ 		int32_t esc2 = this->minecraft->player->inventory->getEmptySlotsCount();
+ 		this->field_1FC = this->field_1FC || (esc2 != esc);
+ 		return ItemInstance(v13);
+@@ -280,8 +280,8 @@ LABEL_16:;
+ 	}
+ }
+ void FurnaceScreen::updateResult(const ItemInstance* a2) {
+-	ItemInstance* v4 = this->tileEntity->getItem(2);
+-	if(!v4->isNull()) {
++	ItemInstance* v4 = this->tileEntity ? this->tileEntity->getItem(2) : 0;
++	if(v4 && !v4->isNull()) {
+ 		int32_t id = v4->getId();
+ 		if(id == this->resultIdMaybe) return;
+ 		this->field_68 = I18n::getDescriptionString(*v4);
 @@ -303,6 +303,7 @@ void FurnaceScreen::updateResult(const ItemInstance* a2) {
  }
  
@@ -955,7 +1377,7 @@ index 2a39bf2..ecd587d 100644
  	return 1;
  }
 diff --git a/minecraftpe/impl/gui/screens/PaneCraftingScreen.cpp b/minecraftpe/impl/gui/screens/PaneCraftingScreen.cpp
-index 114dbcd..aa78583 100644
+index 114dbcd..5080677 100644
 --- a/minecraftpe/impl/gui/screens/PaneCraftingScreen.cpp
 +++ b/minecraftpe/impl/gui/screens/PaneCraftingScreen.cpp
 @@ -387,7 +387,7 @@ void PaneCraftingScreen::setupPositions() {
@@ -967,6 +1389,16 @@ index 114dbcd..aa78583 100644
  		this->closeScreen();
  	}
  	return 1;
+@@ -406,6 +406,9 @@ bool_t PaneCraftingScreen::renderGameBehind() {
+ bool_t PaneCraftingScreen::closeOnPlayerHurt() {
+ 	return 1;
+ }
++void PaneCraftingScreen::onInternetUpdate() {
++	this->recheckRecipes();
++}
+ void PaneCraftingScreen::buttonClicked(Button* a2) {
+ 	uint32_t v4; // r6
+ 	if(a2 == &this->craftButton) {
 diff --git a/minecraftpe/impl/gui/screens/Touch_IngameBlockSelectionScreen.cpp b/minecraftpe/impl/gui/screens/Touch_IngameBlockSelectionScreen.cpp
 index ce94869..e0f8b46 100644
 --- a/minecraftpe/impl/gui/screens/Touch_IngameBlockSelectionScreen.cpp
@@ -979,10 +1411,92 @@ index ce94869..e0f8b46 100644
 +	if(this->field_60) this->field_60->refreshItems();
 +}
 diff --git a/minecraftpe/impl/inventory/FillingContainer.cpp b/minecraftpe/impl/inventory/FillingContainer.cpp
-index f481bc1..8f1d0b1 100644
+index f481bc1..b83cffb 100644
 --- a/minecraftpe/impl/inventory/FillingContainer.cpp
 +++ b/minecraftpe/impl/inventory/FillingContainer.cpp
-@@ -91,13 +91,23 @@ void FillingContainer::clearInventory(int32_t a2) {
+@@ -5,6 +5,13 @@
+ #include <nbt/ListTag.hpp>
+ #include <nbt/CompoundTag.hpp>
+ 
++static int32_t s_oldpeVisibleHotbarSlots = 8;
++void oldpe_set_visible_hotbar_slots(int32_t count) {
++	if(count < 1) count = 1;
++	if(count > 9) count = 9;
++	s_oldpeVisibleHotbarSlots = count;
++}
++
+ FillingContainer::FillingContainer(int32_t size, int32_t a3, int32_t a4, bool_t a5) {
+ 	this->field_4 = a4;
+ 	this->field_0 = -1;
+@@ -28,46 +35,41 @@ int32_t FillingContainer::addItem(ItemInstance* a2) {
+ int32_t FillingContainer::addResource(const ItemInstance& a2) {
+ 	int32_t id = a2.getId();
+ 	int32_t count = a2.count;
++	if(count <= 0 || !a2.itemClass) {
++		return 0;
++	}
+ 
+ 	if(a2.getMaxStackSize() == 1) {
+ 		int32_t freeSlot = this->getFreeSlot();
+ 		if(freeSlot >= 0) {
+-			ItemInstance* v8 = this->getItem(freeSlot);
+-			ItemInstance* v9 = (ItemInstance*)&a2; //TODO unsafe?
+-			if(!v8) {
+-				v9 = ItemInstance::clone(&a2);
+-			}
+-			this->setItem(freeSlot, v9);
+-			return 0;
++			ItemInstance single(id, 1, a2.getAuxValue());
++			this->setItem(freeSlot, &single);
++			this->linkEmptySlot(freeSlot);
++			return count - 1;
+ 		}
+ 	} else {
+ 		int32_t slot = this->getSlotWithRemainingSpace(a2);
+ 		int32_t v11 = slot;
+ 		if(slot >= 0 || ((v11 = this->getFreeSlot()), v11 >= 0)) {
+ 			ItemInstance* v12 = this->getItem(v11);
+-			int32_t v13;
+-			if(v12) {
+-				v13 = v12->count;
+-			} else {
+-				v13 = 0;
++			int32_t v13 = v12 ? v12->count : 0;
++			int32_t itemMax = a2.getMaxStackSize();
++			int32_t contMax = this->getMaxStackSize();
++			int32_t maxAllowed = (itemMax < contMax) ? itemMax : contMax;
++			int32_t v16 = maxAllowed - v13;
++			if(v16 < 0) {
++				v16 = 0;
+ 			}
+-			ItemInstance v18(id, v13, a2.getAuxValue());
+-			this->setItem(v11, &v18);
+-			ItemInstance* v15 = this->getItem(v11);
+-			this->linkEmptySlot(v11);
+-			int32_t v16;
+-			if(count <= v15->getMaxStackSize() - v15->count) {
++			if(count < v16) {
+ 				v16 = count;
+-			} else {
+-				v16 = v15->getMaxStackSize() - v15->count;
+-			}
+-
+-			if(v16 > this->getMaxStackSize() - v15->count) {
+-				v16 = this->getMaxStackSize() - v15->count;
+ 			}
+-			if(v16) {
++			if(v16 > 0) {
++				// Store with final positive count (v13 + v16) directly: storing count == 0 first
++				// caused getItem(v11) to return nullptr and trap Wasm on v15->getMaxStackSize().
++				ItemInstance v18(id, v13 + v16, a2.getAuxValue());
++				this->setItem(v11, &v18);
++				this->linkEmptySlot(v11);
+ 				count -= v16;
+-				v15->count += v16;
+ 			}
+ 		}
+ 	}
+@@ -91,13 +93,23 @@ void FillingContainer::clearInventory(int32_t a2) {
  }
  void FillingContainer::clearSlot(int32_t a2) {
  	if(a2 >= 0) {
@@ -1009,7 +1523,7 @@ index f481bc1..8f1d0b1 100644
  	}
  }
  void FillingContainer::compressLinkedSlotList(int32_t a2) {
-@@ -173,7 +183,13 @@ void FillingContainer::dropSlot(int32_t a2, bool_t a3, bool_t a4) {
+@@ -173,7 +185,13 @@ void FillingContainer::dropSlot(int32_t a2, bool_t a3, bool_t a4) {
  						}
  						this->items[v4]->count = 0;
  						this->release(v4);
@@ -1024,7 +1538,7 @@ index f481bc1..8f1d0b1 100644
  					}
  				}
  			}
-@@ -300,7 +316,7 @@ int32_t FillingContainer::getSlotWithRemainingSpace(const ItemInstance& a2) {
+@@ -300,7 +318,7 @@ int32_t FillingContainer::getSlotWithRemainingSpace(const ItemInstance& a2) {
  	int32_t v9;		  // r8
  	int32_t aux;	  // r6
  
@@ -1033,6 +1547,96 @@ index f481bc1..8f1d0b1 100644
  		v5 = (ItemInstance*)this->getItem(i);
  		v6 = v5;
  		if(v5) {
+@@ -332,18 +350,25 @@ bool_t FillingContainer::hasResource(int32_t a2) {
+ 	return this->field_20 || this->getSlot(a2) >= 0;
+ }
+ bool_t FillingContainer::linkEmptySlot(int32_t a2) {
+-	int32_t v3; // r5
+-	int32_t i;	// r5
+-
+-	v3 = this->field_20;
+ 	if(!this->field_20) {
+-		while(v3 < this->getLinkedSlotsCount()) {
+-			if(this->linkedSlots[v3].field_0 == a2) {
++		int32_t linkedCnt = this->getLinkedSlotsCount();
++		int32_t visibleCnt = s_oldpeVisibleHotbarSlots;
++		if(visibleCnt <= 0 || visibleCnt > linkedCnt) {
++			visibleCnt = linkedCnt;
++		}
++		// Clear hidden linked slots (>= visibleCnt) pointing to a2 so off-screen slots
++		// never block auto-linking into an empty visible hotbar slot.
++		for(int32_t h = visibleCnt; h < linkedCnt; ++h) {
++			if(this->linkedSlots[h].field_0 == a2) {
++				this->linkedSlots[h].field_0 = -1;
++			}
++		}
++		for(int32_t i = 0; i < visibleCnt; ++i) {
++			if(this->linkedSlots[i].field_0 == a2) {
+ 				return 1;
+ 			}
+-			++v3;
+ 		}
+-		for(i = 0; i < this->getLinkedSlotsCount(); ++i) {
++		for(int32_t i = 0; i < visibleCnt; ++i) {
+ 			if(!this->getLinked(i)) {
+ 				this->linkedSlots[i].field_0 = a2;
+ 				return 1;
+@@ -418,9 +443,7 @@ void FillingContainer::load(ListTag* a2) {
+ 	this->compressLinkedSlotList(0);
+ }
+ void FillingContainer::release(int32_t a2) {
+-	if(this->getItem(a2)) {
+-		this->setItem(a2, 0);
+-	}
++	this->setItem(a2, 0);
+ }
+ bool_t FillingContainer::removeResource(const ItemInstance& a2) {
+ 	return this->removeResource(a2, 0) == 0;
+@@ -587,7 +610,7 @@ ItemInstance* FillingContainer::getItem(int32_t a2) {
+ 	} else {
+ 		result = this->getLinked(a2);
+ 	}
+-	if(!result || !result->itemClass) {
++	if(!result || !result->itemClass || result->count <= 0) {
+ 		return 0;
+ 	}
+ 	return result;
+@@ -640,7 +663,7 @@ bool_t FillingContainer::add(ItemInstance* a2) {
+ 	if(a2->isDamaged()) {
+ 		int32_t freeSlot = this->getFreeSlot();
+ 		if(freeSlot < 0) return 0;
+-		this->setItem(freeSlot, ItemInstance::clone(a2));
++		this->setItem(freeSlot, a2);
+ 		this->linkEmptySlot(freeSlot);
+ 		a2->count = 0;
+ 		return 1;
+diff --git a/minecraftpe/impl/inventory/Inventory.cpp b/minecraftpe/impl/inventory/Inventory.cpp
+index 301c88d..c8d26ea 100644
+--- a/minecraftpe/impl/inventory/Inventory.cpp
++++ b/minecraftpe/impl/inventory/Inventory.cpp
+@@ -40,6 +40,9 @@ int32_t Inventory::getLinkedSlotForItem(int32_t a2) {
+ 
+ 	v3 = 0;
+ 	v4 = this->getItem(a2);
++	if(!v4) {
++		return -1;
++	}
+ 	while(v3 < this->getLinkedSlotsCount()) {
+ 		if(v4 == this->getLinked(v3)) {
+ 			return v3;
+diff --git a/minecraftpe/impl/item/ArmorItem.cpp b/minecraftpe/impl/item/ArmorItem.cpp
+index 0b06a96..9c03579 100644
+--- a/minecraftpe/impl/item/ArmorItem.cpp
++++ b/minecraftpe/impl/item/ArmorItem.cpp
+@@ -19,7 +19,7 @@ int32_t ArmorItem::ArmorMaterial::getDefenseForSlot(int32_t a2) const {
+ 	return this->defenceForSlot[a2];
+ }
+ int32_t ArmorItem::ArmorMaterial::getHealthForSlot(int32_t a2) const {
+-	return this->health + ArmorItem::healthPerSlot[a2];
++	return this->health * ArmorItem::healthPerSlot[a2];
+ }
+ 
+ ArmorItem::ArmorItem(int32_t id, const ArmorItem::ArmorMaterial& m, int32_t a4, int32_t a5)
 diff --git a/minecraftpe/impl/item/BucketItem.cpp b/minecraftpe/impl/item/BucketItem.cpp
 index 44bce0a..beb5a18 100644
 --- a/minecraftpe/impl/item/BucketItem.cpp
@@ -1069,8 +1673,47 @@ index 6d695ff..6124aa8 100644
  	this->field_38 = -1;
  	this->descriptionID = "";
  	if(Item::items[id + 256]) {
+diff --git a/minecraftpe/impl/item/ItemInstance.cpp b/minecraftpe/impl/item/ItemInstance.cpp
+index 7c38b83..079fb46 100644
+--- a/minecraftpe/impl/item/ItemInstance.cpp
++++ b/minecraftpe/impl/item/ItemInstance.cpp
+@@ -143,7 +143,9 @@ void ItemInstance::hurtAndBreak(int32_t destroyAmountMaybe, Mob* a3) {
+ 	if(this->isDamageableItem()) {
+ 		newCount = destroyAmountMaybe + this->metadata;
+ 		this->metadata = newCount;
+-		if(newCount > this->getMaxDamage()) {
++		int32_t maxDmg = this->getMaxDamage();
++		bool broke = (this->itemClass && this->itemClass->isArmor()) ? (newCount >= maxDmg) : (newCount > maxDmg);
++		if(broke) {
+ 			newMeta = this->count - 1;
+ 			if(newMeta < 0) {
+ 				newMeta = 0;
+@@ -178,7 +180,7 @@ bool_t ItemInstance::isArmorItem(const ItemInstance* a1) {
+ 	return 0;
+ }
+ bool_t ItemInstance::isDamageableItem() const {
+-	return this->itemClass->getMaxDamage() > 0;
++	return this->itemClass && this->itemClass->getMaxDamage() > 0;
+ }
+ bool_t ItemInstance::isDamaged() const {
+ 	if(this->isDamageableItem()) return this->metadata > 0;
+@@ -193,10 +195,10 @@ bool_t ItemInstance::isLiquidClipItem() {
+ 	return 0;
+ }
+ bool_t ItemInstance::isNull() const {
+-	if(!this->isValid) return 1;
+-	if(this->count) return 0;
+-	if(this->metadata) return this->count;
+-	return this->itemClass == 0;
++	if(!this->isValid || !this->itemClass) return 1;
++	if(this->count > 0) return 0;
++	if(this->metadata) return this->count <= 0;
++	return 1;
+ }
+ bool_t ItemInstance::isStackable(const ItemInstance* a1, const ItemInstance* a2) {
+ 	int32_t AuxValue; // r5
 diff --git a/minecraftpe/impl/level/Level.cpp b/minecraftpe/impl/level/Level.cpp
-index a59c659..395e123 100644
+index a59c659..10201be 100644
 --- a/minecraftpe/impl/level/Level.cpp
 +++ b/minecraftpe/impl/level/Level.cpp
 @@ -710,13 +710,35 @@ struct ChunkSource* Level::getChunkSource() {
@@ -1260,7 +1903,24 @@ index a59c659..395e123 100644
  		;
  	}
  	return y;
-@@ -1826,7 +1892,11 @@ void Level::tickEntities() {
+@@ -1395,11 +1461,13 @@ bool_t Level::mayInteract(struct Player*, int32_t, int32_t, int32_t) {
+ 	return 1;
+ }
+ bool_t Level::mayPlace(int32_t blockID, int32_t x, int32_t y, int32_t z, bool_t a6, uint8_t side) {
+-	int idAtXYZ = this->getTile(x, y, z);
++	if(blockID <= 0 || blockID >= 256) return 0;
+ 	Tile* v12 = Tile::tiles[blockID];
+-	Tile* v13 = Tile::tiles[idAtXYZ];
++	if(!v12) return 0;
++	int idAtXYZ = this->getTile(x, y, z);
++	Tile* v13 = (idAtXYZ > 0 && idAtXYZ < 256) ? Tile::tiles[idAtXYZ] : 0;
+ 	const AABB* v14 = v12->getAABB(this, x, y, z);
+-	if((a6 || !v14 || this->isUnobstructed(*v14)) && (!v13 || v13->replaceable) && blockID > 0) {
++	if((a6 || !v14 || this->isUnobstructed(*v14)) && (!v13 || v13->replaceable)) {
+ 		return v12->mayPlace(this, x, y, z, side);
+ 	} else {
+ 		return 0;
+@@ -1826,7 +1894,11 @@ void Level::tickEntities() {
  			if(this->hasChunk(v37->posX >> 4, v37->posZ >> 4)) {
  				LevelChunk* v39 = this->getChunk(v37->posX >> 4, v37->posZ >> 4);
  				if(v39) {
@@ -1273,7 +1933,7 @@ index a59c659..395e123 100644
  				}
  			}
  			delete v37;
-@@ -1921,7 +1991,7 @@ LABEL_8:
+@@ -1921,7 +1993,7 @@ LABEL_8:
  			return;
  		}
  
@@ -1282,7 +1942,7 @@ index a59c659..395e123 100644
  		LevelChunk* chunk;
  		if(!this->hasChunkAt(v14, 64, (maxZ + minZ) / 2) || (chunk = this->getChunkAt(v14, (maxZ + minZ) / 2), chunk->isEmpty())) {
  			v13 = _D6E4DF94 - 1;
-@@ -2012,6 +2082,11 @@ void Level::updateSkyDarken() {
+@@ -2012,6 +2084,11 @@ void Level::updateSkyDarken() {
  	}
  }
  void Level::validateSpawn() {
@@ -1294,7 +1954,7 @@ index a59c659..395e123 100644
  	int32_t xSpawn; // r5
  	int32_t zSpawn; // r4
  	int8_t xx;		// r10
-@@ -2021,7 +2096,8 @@ void Level::validateSpawn() {
+@@ -2021,7 +2098,8 @@ void Level::validateSpawn() {
  	}
  	xSpawn = this->levelData.getXSpawn();
  	zSpawn = this->levelData.getZSpawn();
@@ -1460,7 +2120,7 @@ index 897331d..ac7b403 100644
  
  HitResult::HitResult(const HitResult& vec)
 diff --git a/minecraftpe/impl/network/ClientSideNetworkHandler.cpp b/minecraftpe/impl/network/ClientSideNetworkHandler.cpp
-index 06b8b89..4084d37 100644
+index 06b8b89..0c6431a 100644
 --- a/minecraftpe/impl/network/ClientSideNetworkHandler.cpp
 +++ b/minecraftpe/impl/network/ClientSideNetworkHandler.cpp
 @@ -24,6 +24,8 @@
@@ -1804,7 +2464,14 @@ index 06b8b89..4084d37 100644
  			} else if(pk->type != 80) {
  LABEL_10:
  				if(pk->did > 0) {
-@@ -421,6 +678,22 @@ void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID& a2, struct Level
+@@ -418,9 +675,27 @@ void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID&, struct ExplodeP
+ 	}
+ }
+ void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID& a2, struct LevelEventPacket* a3) {
++	if(a3->evid == 3011) {
++		oldpe_jukebox_handle_event(a3->x, a3->y, a3->z, a3->data, this->minecraft);
++		return;
++	}
  	if(this->level) {
  		if(a3->evid == 9800) {
  			this->minecraft->player->setAllPlayersSleeping();
@@ -1822,12 +2489,10 @@ index 06b8b89..4084d37 100644
 +			WebOverlayUI::setRegenState(regenTicks, fireTicks);
 +		} else if(a3->evid == 3010) {
 +			oldpe_weather_spawn_bloodfruit_drop(a3->x, a3->y, a3->z, this->minecraft);
-+		} else if(a3->evid == 3011) {
-+			oldpe_jukebox_handle_event(a3->x, a3->y, a3->z, a3->data, this->minecraft);
  		} else {
  			this->minecraft->level->levelEvent(0, a3->evid, a3->x, a3->y, a3->z, a3->data);
  		}
-@@ -441,6 +714,9 @@ void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID&, struct EntityEv
+@@ -441,6 +716,9 @@ void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID&, struct EntityEv
  }
  void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID&, struct ChunkDataPacket* pk) {
  	if(this->level) {
@@ -1837,7 +2502,7 @@ index 06b8b89..4084d37 100644
  		LevelChunk* chunk = this->level->getChunkSource()->create(pk->xPos, pk->zPos);
  		if(chunk) {
  			if(!chunk->isEmpty()) {
-@@ -454,32 +730,45 @@ void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID&, struct ChunkDat
+@@ -454,32 +732,45 @@ void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID&, struct ChunkDat
  				int v36 = 0;
  				int zw = 16 * pk->zPos;
  				int v35 = 16;
@@ -1891,7 +2556,7 @@ index 06b8b89..4084d37 100644
  								}
  							}
  							int v18 = minY;
-@@ -514,13 +803,88 @@ void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID&, struct ChunkDat
+@@ -514,13 +805,88 @@ void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID&, struct ChunkDat
  					}
  				}
  
@@ -1935,7 +2600,7 @@ index 06b8b89..4084d37 100644
 +							}
 +						}
 +					}
-+				}
+ 				}
 +				// Stitch sunlight across this chunk's borders and touching neighbor borders incrementally
 +				for(int i = 0; i < 16; ++i) {
 +					chunk->lightGaps(i, 0);
@@ -1948,7 +2613,7 @@ index 06b8b89..4084d37 100644
 +					if(nb && !nb->isEmpty()) {
 +						for(int i = 0; i < 16; ++i) nb->lightGaps(15, i);
 +					}
- 				}
++				}
 +				if(pk->xPos < 15) {
 +					LevelChunk* nb = this->level->getChunk(pk->xPos + 1, pk->zPos);
 +					if(nb && !nb->isEmpty()) {
@@ -1984,7 +2649,7 @@ index 06b8b89..4084d37 100644
  					ReadyPacket v47(2);
  					this->rakNetInstance->send(v47);
  					for(uint32_t v23 = 0; v23 < this->field_28.size(); ++v23) {
-@@ -533,8 +897,23 @@ void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID&, struct ChunkDat
+@@ -533,8 +899,23 @@ void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID&, struct ChunkDat
  						}
  					}
  					this->field_28.clear();
@@ -2010,7 +2675,53 @@ index 06b8b89..4084d37 100644
  				}
  			}
  		}
-@@ -681,10 +1060,9 @@ void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID& a2, struct Conta
+@@ -577,14 +958,21 @@ void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID&, struct PlayerAr
+ 		if(ent) {
+ 			if(ent->isPlayer()) {
+ 				Player* v7 = (Player*)ent;
+-				;
+ 				if(v7->rakNetGUID == this->rakPeer->GetMyGUID()) {
+ 					puts("Attempted to modify local player's armor visually");
+ 				} else {
+-					_D663005E(v7, a3->headId, 0);
+-					_D663005E(v7, a3->chestId, 1u);
+-					_D663005E(v7, a3->legsId, 2u);
+-					_D663005E(v7, a3->bootsId, 3u);
++					const int32_t ids[4] = {a3->headId, a3->chestId, a3->legsId, a3->bootsId};
++					bool brokeAny = false;
++					for(int i = 0; i < 4; ++i) {
++						ItemInstance* prev = v7->getArmor(i);
++						if(ids[i] < 0 && prev && ItemInstance::isArmorItem(prev) && v7->hurtTime > 0 && v7->health > 0) {
++							brokeAny = true;
++						}
++						_D663005E(v7, ids[i], i);
++					}
++					if(brokeAny) {
++						this->level->playSound(v7->posX, v7->posY, v7->posZ, "random.break", 1.0f, 0.9f);
++					}
+ 				}
+ 			}
+ 		}
+@@ -597,6 +985,18 @@ void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID&, struct SetEntit
+ 			SynchedEntityData* v6 = e->getEntityData();
+ 			if(v6) {
+ 				v6->assignValues(&pk->data);
++				// Immediately restore standing ridingHeight (1.62f) when server clears sleep flag (bit 1 of data 16),
++				// so a wake-up MovePlayerPacket processed in the same network batch uses 1.62f instead of 0.2f.
++				if(e->isPlayer()) {
++					Player* pl = (Player*)e;
++					int32_t sleepBit = (v6->getByte(16) >> 1) & 1;
++					if(!sleepBit && pl->isSleeping()) {
++						if(this->minecraft && e == this->minecraft->player) {
++							this->minecraft->setScreen(0);
++						}
++						pl->Player::stopSleepInBed(1, 1, 1);
++					}
++				}
+ 			}
+ 		}
+ 	}
+@@ -681,10 +1081,9 @@ void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID& a2, struct Conta
  	if(this->level) {
  		if(this->minecraft) {
  			if(this->minecraft->player) {
@@ -2022,16 +2733,35 @@ index 06b8b89..4084d37 100644
  					this->minecraft->player->openFurnace(v6);
  					if(this->minecraft->player->currentContainer) {
  						this->minecraft->player->currentContainer->containerId = (uint8_t)a3->field_C;
-@@ -749,18 +1127,42 @@ void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID& a2, struct Conta
- 					for(int i = 0; i < (a3->field_10.size() >= 4 ? 4 : a3->field_10.size()); ++i) {
- 						this->minecraft->player->setArmor(i, &a3->field_10[i]);
- 					}
+@@ -746,8 +1145,25 @@ void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID& a2, struct Conta
+ 			if(a3->field_C) {
+ 				int v7 = a3->field_C;
+ 				if(v7 == 120) {
+-					for(int i = 0; i < (a3->field_10.size() >= 4 ? 4 : a3->field_10.size()); ++i) {
+-						this->minecraft->player->setArmor(i, &a3->field_10[i]);
++					LocalPlayer* lp = this->minecraft->player;
++					bool brokeAny = false;
++					int count = a3->field_10.size() >= 4 ? 4 : (int)a3->field_10.size();
++					for(int i = 0; i < count; ++i) {
++						ItemInstance* prev = lp->getArmor(i);
++						const ItemInstance& next = a3->field_10[i];
++						bool nextEmpty = next.isNull() || next.count <= 0;
++						if(prev && ItemInstance::isArmorItem(prev) && nextEmpty && lp->health > 0) {
++							brokeAny = true;
++						}
++						lp->setArmor(i, nextEmpty ? 0 : &next);
++						lp->field_DD4[i] = lp->armorSlots[i];
++					}
++					lp->lastSentArmorHash = lp->getArmorTypeHash();
++					if(brokeAny && this->level) {
++						this->level->playSound(lp->posX, lp->posY, lp->posZ, "random.break", 1.0f, 0.9f);
++					}
 +					if(this->minecraft->currentScreen) {
 +						this->minecraft->currentScreen->onInternetUpdate();
-+					}
+ 					}
  				} else {
  					if(this->minecraft->player->currentContainer) {
- 						if(this->minecraft->player->currentContainer->containerId == v7) {
+@@ -755,12 +1171,33 @@ void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID& a2, struct Conta
  							for(int j = 0; j < a3->field_10.size(); ++j) {
  								this->minecraft->player->currentContainer->setSlot(j, &a3->field_10[j]);
  							}
@@ -2067,7 +2797,7 @@ index 06b8b89..4084d37 100644
  				int v10 = a3->field_10.size();
  				int v11 = v9 - 9;
  				if(v11 < v10) v10 = v11;
-@@ -769,11 +1171,76 @@ void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID& a2, struct Conta
+@@ -769,11 +1206,73 @@ void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID& a2, struct Conta
  						this->minecraft->player->inventoryMenu.setSlot(v7, &a3->field_10[v7]);
  					}
  				}
@@ -2101,7 +2831,6 @@ index 06b8b89..4084d37 100644
 +							ItemInstance* v25 = inv->getItem(s);
 +							if(v25 && !v25->isNull() && v25->count > 0) {
 +								inv->linkedSlots[k].field_0 = s;
-+								inv->setItem(k, v25);
 +								usedBag[s] = true;
 +							}
 +						}
@@ -2121,7 +2850,6 @@ index 06b8b89..4084d37 100644
 +							ItemInstance* v25 = inv->getItem(s);
 +							if(v25 && !v25->isNull() && v25->count > 0) {
 +								inv->linkedSlots[k].field_0 = s;
-+								inv->setItem(k, v25);
 +								usedBag[s] = true;
 +							}
 +						}
@@ -2135,7 +2863,6 @@ index 06b8b89..4084d37 100644
 +							for(int k = 0; k < visibleHotbar && k < 9; ++k) {
 +								if(inv->linkedSlots[k].field_0 < linkedCnt) {
 +									inv->linkedSlots[k].field_0 = s;
-+									inv->setItem(k, v25);
 +									usedBag[s] = true;
 +									break;
 +								}
@@ -2148,7 +2875,7 @@ index 06b8b89..4084d37 100644
  				}
  			}
  		}
-@@ -812,9 +1279,34 @@ void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID& a2, struct Anima
+@@ -812,9 +1311,34 @@ void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID& a2, struct Anima
  }
  void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID&, struct EntityDataPacket* a3) {
  	if(this->level) {
@@ -2532,8 +3259,56 @@ index 33e0b5f..c2af14e 100644
  	this->field_150 = 0;
  	if(a2 < 0) {
  		glFogf(GL_FOG_START, 0.0);
+diff --git a/minecraftpe/impl/rendering/ItemInHandRenderer.cpp b/minecraftpe/impl/rendering/ItemInHandRenderer.cpp
+index adb274c..5af4fa9 100644
+--- a/minecraftpe/impl/rendering/ItemInHandRenderer.cpp
++++ b/minecraftpe/impl/rendering/ItemInHandRenderer.cpp
+@@ -79,6 +79,9 @@ RenderCall* ItemInHandRenderer::rebuildItem(struct Mob* a2, ItemInstance& a3) {
+ 			return v7;
+ 		}
+ 	}
++	if(!a3.itemClass) {
++		return v7;
++	}
+ 	int v25 = a3.getId();
+ 	v7->field_30 = 1;
+ 	v7->field_0 = v25;
+@@ -88,17 +91,23 @@ RenderCall* ItemInHandRenderer::rebuildItem(struct Mob* a2, ItemInstance& a3) {
+ 		v7->field_2C = a3.itemClass->itemTexture;
+ 	}
+ 	const TextureUVCoordinateSet* icon = a2 ? a2->getItemInHandIcon(&a3, 0) : a3.getIcon(0, 0);
+-
+-	float width = icon->width;
+-	float v16 = width * icon->minX;
+-	int v17 = (int)(float)(width * icon->maxX);
+-	float height = icon->height;
+-	float v19 = height * icon->minY;
+-	int v20 = (int)(float)(height * icon->maxY);
+ 	TextureData* td = this->minecraft->texturesPtr->loadAndGetTextureData(v7->field_2C);
+-
+-	TextureTesselator textes(td, (int)v16, (int)v19, v17, v20, Vec3(0, 0, 0), Color4::BLACK, Color4::WHITE);
+-	v7->field_4 = textes.tesselate();
++	if(icon && td && td->image.pixels && td->image.width > 0 && td->image.height > 0) {
++		float width = icon->width;
++		int x0 = (int)(width * icon->minX);
++		int x1 = (int)(float)(width * icon->maxX);
++		float height = icon->height;
++		int y0 = (int)(height * icon->minY);
++		int y1 = (int)(float)(height * icon->maxY);
++		if(x0 < 0) x0 = 0;
++		if(y0 < 0) y0 = 0;
++		if(x1 > td->image.width) x1 = td->image.width;
++		if(y1 > td->image.height) y1 = td->image.height;
++		if(x1 > x0 && y1 > y0 && (x1 - x0) <= 256 && (y1 - y0) <= 256) {
++			TextureTesselator textes(td, x0, y0, x1, y1, Vec3(0, 0, 0), Color4::BLACK, Color4::WHITE);
++			v7->field_4 = textes.tesselate();
++		}
++	}
+ 
+ 	v7->field_32 = a3.itemClass->isEmissive(a3.getAuxValue());
+ 	return v7;
 diff --git a/minecraftpe/impl/rendering/LevelRenderer.cpp b/minecraftpe/impl/rendering/LevelRenderer.cpp
-index 8469817..7a8bab5 100644
+index 8469817..6568672 100644
 --- a/minecraftpe/impl/rendering/LevelRenderer.cpp
 +++ b/minecraftpe/impl/rendering/LevelRenderer.cpp
 @@ -256,7 +256,11 @@ void LevelRenderer::_renderStars(float a2) {
@@ -2696,7 +3471,18 @@ index 8469817..7a8bab5 100644
  		goto LABEL_39;
  	}
  	if(v25->isInFrustumMaybe || v23 == 2) {
-@@ -1370,6 +1414,20 @@ void LevelRenderer::entityAdded(Entity* a2) {
+@@ -1367,9 +1411,31 @@ void LevelRenderer::playSound(const std::string& sound, float x, float y, float
+ void LevelRenderer::entityAdded(Entity* a2) {
+ 	a2->isPlayer();
+ }
++void LevelRenderer::entityRemoved(Entity* a2) {
++	if(this->minecraft && this->minecraft->selectedObject.entity == a2) {
++		this->minecraft->selectedObject.entity = 0;
++		if(this->minecraft->selectedObject.hitType == 1) {
++			this->minecraft->selectedObject.hitType = 2;
++		}
++	}
++}
  void LevelRenderer::levelEvent(Player* player, int32_t event, int32_t x, int32_t y, int32_t z, int32_t) {
  	if(event == 1003) {
  		this->level->playSound(x + 0.5f, y + 0.5f, z + 0.5f, Mth::random() >= 0.5f ? "random.door_close" : "random.door_open", 1.0f, (level->random.nextFloat() * 0.1f) + 0.9f);
@@ -2717,8 +3503,56 @@ index 8469817..7a8bab5 100644
  	}
  }
  void LevelRenderer::onAppSuspended() {
+diff --git a/minecraftpe/impl/rendering/TextureAtlasTextureItem.cpp b/minecraftpe/impl/rendering/TextureAtlasTextureItem.cpp
+index 9071381..8a66caf 100644
+--- a/minecraftpe/impl/rendering/TextureAtlasTextureItem.cpp
++++ b/minecraftpe/impl/rendering/TextureAtlasTextureItem.cpp
+@@ -18,9 +18,9 @@ TextureAtlasTextureItem::TextureAtlasTextureItem(const std::string& a2, const Te
+ void TextureAtlasTextureItem::getName(void) const{}
+ 
+ const TextureUVCoordinateSet* TextureAtlasTextureItem::getUV(int32_t a2) const{
+-	if(a2 <= 0)
++	if(a2 <= 0 || this->uvCount <= 0)
+ 		return &this->uvCoords;
+-	if(a2 > this->uvCount) a2 = this->uvCount - 1;
++	if(a2 >= this->uvCount) a2 = this->uvCount - 1;
+ 	return this->uv.data() + a2;
+ }
+ 
+diff --git a/minecraftpe/impl/rendering/TileRenderer.cpp b/minecraftpe/impl/rendering/TileRenderer.cpp
+index c3795d8..6821dcd 100644
+--- a/minecraftpe/impl/rendering/TileRenderer.cpp
++++ b/minecraftpe/impl/rendering/TileRenderer.cpp
+@@ -2631,6 +2631,27 @@ bool_t TileRenderer::tesselateInWorld(Tile* a2, int32_t a3, int32_t a4, int32_t
+ 	if(shape == 18) return this->tesselateThinFenceInWorld((ThinFenceTile*)a2, a3, a4, a5);
+ 	if(shape == 31) return this->tesselateTreeInWorld(a2, a3, a4, a5);
+ 	if(shape == 14) return this->tesselateBedInWorld(a2, a3, a4, a5);
++	if(shape == 22 && this->hasUVCoords) {
++		float savedMinX = a2->minX, savedMinY = a2->minY, savedMinZ = a2->minZ;
++		float savedMaxX = a2->maxX, savedMaxY = a2->maxY, savedMaxZ = a2->maxZ;
++		const float eps = 0.002f;
++		float cMinX = 0.0625f - eps;
++		float cMinY = 0.0f - eps;
++		float cMinZ = 0.0625f - eps;
++		float cMaxX = 0.9375f + eps;
++		float cMaxY = 0.875f + eps;
++		float cMaxZ = 0.9375f + eps;
++		if(this->levelSource) {
++			if(this->levelSource->getTile(a3 - 1, a4, a5) == a2->blockID) cMinX = 0.0f;
++			else if(this->levelSource->getTile(a3 + 1, a4, a5) == a2->blockID) cMaxX = 1.0f;
++			else if(this->levelSource->getTile(a3, a4, a5 - 1) == a2->blockID) cMinZ = 0.0f;
++			else if(this->levelSource->getTile(a3, a4, a5 + 1) == a2->blockID) cMaxZ = 1.0f;
++		}
++		a2->setShape(cMinX, cMinY, cMinZ, cMaxX, cMaxY, cMaxZ);
++		bool_t ok = this->tesselateBlockInWorld(a2, a3, a4, a5);
++		a2->setShape(savedMinX, savedMinY, savedMinZ, savedMaxX, savedMaxY, savedMaxZ);
++		return ok;
++	}
+ 	return 0;
+ }
+ bool_t TileRenderer::tesselateInWorld(Tile* a2, int32_t a3, int32_t a4, int32_t a5, const struct TextureUVCoordinateSet& a6) {
 diff --git a/minecraftpe/impl/rendering/entity/HumanoidMobRenderer.cpp b/minecraftpe/impl/rendering/entity/HumanoidMobRenderer.cpp
-index 1cbfa39..9a35fa4 100644
+index 1cbfa39..28a284e 100644
 --- a/minecraftpe/impl/rendering/entity/HumanoidMobRenderer.cpp
 +++ b/minecraftpe/impl/rendering/entity/HumanoidMobRenderer.cpp
 @@ -29,6 +29,9 @@ void HumanoidMobRenderer::render(Entity* a2_, float a3, float a4, float a5, floa
@@ -2731,6 +3565,70 @@ index 1cbfa39..9a35fa4 100644
  	ItemInstance* v5; // r0
  	ItemInstance* v6; // r4
  	int32_t v9;			  // r0
+@@ -39,7 +42,7 @@ void HumanoidMobRenderer::additionalRendering(Mob* a2, float a3) {
+ 
+ 	v5 = (ItemInstance*)a2->getCarriedItem();
+ 	v6 = v5;
+-	if(v5 && v5->count > 0) {
++	if(v5 && v5->itemClass && v5->count > 0) {
+ 		glPushMatrix();
+ 		this->hmodel->rightArmModel.translateTo(0.0625);
+ 		glTranslatef(-0.0625, 0.4375, 0.0625);
+diff --git a/minecraftpe/impl/rendering/entity/ItemRenderer.cpp b/minecraftpe/impl/rendering/entity/ItemRenderer.cpp
+index 1742629..97f3e41 100644
+--- a/minecraftpe/impl/rendering/entity/ItemRenderer.cpp
++++ b/minecraftpe/impl/rendering/entity/ItemRenderer.cpp
+@@ -257,20 +257,29 @@ void ItemRenderer::renderGuiItemDecorations(const ItemInstance* a1, float a2, fl
+ 	int32_t v15; // r8
+ 
+ 	if(a1) {
+-		if(a1->count > 0 && a1->isDamaged()) {
+-			damageValue = a1->getDamageValue();
++		if(a1->itemClass && a1->count > 0 && a1->isDamaged()) {
+ 			maxDamage = a1->getMaxDamage();
+-			v8 = floorf(13.5 - (float)((float)((float)damageValue * 13.0) / (float)maxDamage));
+-			v9 = a1->getDamageValue();
+-			v10 = a1->getMaxDamage();
+-			v11 = a3 + 13.0;
+-			v12 = a2 + 2.0;
+-			v13 = (int32_t)floorf(255.5 - (float)((float)((float)v9 * 255.0) / (float)v10));
++			if(maxDamage <= 0) return;
++			damageValue = a1->getDamageValue();
++			if(damageValue < 0) damageValue = 0;
++			else if(damageValue > maxDamage) damageValue = maxDamage;
++			v8 = floorf(13.5f - (float)((float)((float)damageValue * 13.0f) / (float)maxDamage));
++			if(v8 < 0.0f) v8 = 0.0f;
++			else if(v8 > 13.0f) v8 = 13.0f;
++			v9 = damageValue;
++			v10 = maxDamage;
++			v11 = a3 + 13.0f;
++			v12 = a2 + 2.0f;
++			v13 = (int32_t)floorf(255.5f - (float)((float)((float)v9 * 255.0f) / (float)v10));
++			if(v13 < 0) v13 = 0;
++			else if(v13 > 255) v13 = 255;
+ 			v14 = 255 - v13;
+ 			v15 = (v13 << 8) | ((255 - v13) << 16);
+ 			ItemRenderer::fillRect(Tesselator::instance, v12, v11, 13.0, 1.0, 0);
+ 			ItemRenderer::fillRect(Tesselator::instance, v12, v11, 12.0, 1.0, ((v14 / 4) << 16) | 0x3F00);
+-			ItemRenderer::fillRect(Tesselator::instance, v12, v11, v8, 1.0, v15);
++			if(v8 > 0.0f) {
++				ItemRenderer::fillRect(Tesselator::instance, v12, v11, v8, 1.0, v15);
++			}
+ 			glColor4f(1.0, 1.0, 1.0, 1.0);
+ 		}
+ 	}
+@@ -422,9 +431,10 @@ void ItemRenderer::render(Entity* e_, float x, float y, float z, float a6, float
+ 			EntityRenderer::entityRenderDispatcher->itemInHandRenderer->renderItem(0, p_itemInstance);
+ 			glPopMatrix();
+ 		} while(v19 < v16);
+-	} else if(e->itemInstance.isValid) {
++	} else if(e->itemInstance.isValid && e->itemInstance.itemClass) {
+ 		v34 = 0;
+ 		const TextureUVCoordinateSet* icon = p_itemInstance->getIcon(0, 0);
++		if(!icon) return;
+ 		minX = icon->minX;
+ 		minY = icon->minY;
+ 		maxX = icon->maxX;
 diff --git a/minecraftpe/impl/rendering/entity/MobRenderer.cpp b/minecraftpe/impl/rendering/entity/MobRenderer.cpp
 index 8619eb5..086703f 100644
 --- a/minecraftpe/impl/rendering/entity/MobRenderer.cpp
@@ -3947,6 +4845,179 @@ index ed0d1f1..d71ea92 100644
  			this->soundSystem.setListenerAngle(v3);
  		}
  	}
+diff --git a/minecraftpe/impl/tile/BedTile.cpp b/minecraftpe/impl/tile/BedTile.cpp
+index 445fa7f..d940284 100644
+--- a/minecraftpe/impl/tile/BedTile.cpp
++++ b/minecraftpe/impl/tile/BedTile.cpp
+@@ -21,58 +21,100 @@ BedTile::BedTile(int32_t id)
+ 	this->field_E0 = *v35.getUV(5);
+ }
+ 
++static bool isPassableBedStandSpace(Level* level, int32_t x, int32_t y, int32_t z) {
++	int32_t id = level->getTile(x, y, z);
++	if(id <= 0) return true;
++	if(Tile::fire && id == Tile::fire->blockID) return false;
++	if((Tile::sign && id == Tile::sign->blockID) || (Tile::wallSign && id == Tile::wallSign->blockID)) {
++		return true;
++	}
++	Tile* t = Tile::tiles[id];
++	if(!t || !t->material) return true;
++	if(t->material->isLiquid()) return false;
++	return !t->material->blocksMotion();
++}
++
++static bool isSupportingBedStandFloor(Level* level, int32_t x, int32_t y, int32_t z) {
++	if(level->isSolidBlockingTile(x, y, z)) return true;
++	int32_t id = level->getTile(x, y, z);
++	if(id <= 0) return false;
++	Tile* t = Tile::tiles[id];
++	if(!t || !t->material || t->material->isLiquid() || !t->material->isSolid()) return false;
++	if((Tile::bed && id == Tile::bed->blockID) ||
++	   (Tile::cactus && id == Tile::cactus->blockID) ||
++	   (Tile::sign && id == Tile::sign->blockID) ||
++	   (Tile::wallSign && id == Tile::wallSign->blockID) ||
++	   (Tile::door_wood && id == Tile::door_wood->blockID) ||
++	   (Tile::door_iron && id == Tile::door_iron->blockID) ||
++	   (Tile::ladder && id == Tile::ladder->blockID) ||
++	   (Tile::thinGlass && id == Tile::thinGlass->blockID) ||
++	   (Tile::ironFence && id == Tile::ironFence->blockID) ||
++	   (Tile::fence && id == Tile::fence->blockID) ||
++	   (Tile::netherFence && id == Tile::netherFence->blockID) ||
++	   (Tile::fenceGate && id == Tile::fenceGate->blockID) ||
++	   (Tile::cobbleWall && id == Tile::cobbleWall->blockID) ||
++	   (Tile::web && id == Tile::web->blockID)) {
++		return false;
++	}
++	return true;
++}
++
+ bool_t BedTile::findStandUpPosition(Level* a1, int32_t a2, int32_t a3, int32_t a4, int32_t a5, struct Pos& a6) {
+-	int32_t v8; // r7
+-	int32_t v9; // r9
+-	int32_t v10; // r4
+-	int32_t v11; // r3
+-	int32_t v12; // r2
+-	int32_t v13; // r4
+-	int32_t i; // r5
+-	int32_t result; // r0
+-	int32_t v16; // [sp+8h] [bp-40h]
+-	int32_t v17; // [sp+Ch] [bp-3Ch]
+-	int32_t v18; // [sp+10h] [bp-38h]
+-	int32_t v21; // [sp+1Ch] [bp-2Ch]
++	int32_t dir = a1->getData(a2, a3, a4) & 3;
++	int32_t offX = BedTile::HEAD_DIRECTION_OFFSETS[2 * dir];
++	int32_t offZ = BedTile::HEAD_DIRECTION_OFFSETS[2 * dir + 1];
+ 
+-	v8 = 0;
+-	v9 = a1->getData(a2, a3, a4) & 3;
+-	v21 = BedTile::HEAD_DIRECTION_OFFSETS[2 * v9 + 1];
+-	while(1) {
+-		v10 = a2 - BedTile::HEAD_DIRECTION_OFFSETS[2 * v9] * v8;
+-		v11 = a4 - v21 * v8;
+-		v12 = v10 + 1;
+-		v13 = v10 - 1;
+-		v17 = v12;
+-		v16 = v11 - 1;
+-		v18 = v11 + 1;
+-LABEL_11:
+-		if(v13 <= v17) {
+-			break;
+-		}
+-		if(++v8 == 2) {
+-			return 0;
++	// Pass 1: 1-block ring around head and foot, allowing torches/carpets/signs in headroom
++	for(int32_t step = 0; step <= 1; ++step) {
++		int32_t cx = a2 - offX * step;
++		int32_t cz = a4 - offZ * step;
++		for(int32_t xCheck = cx - 1; xCheck <= cx + 1; ++xCheck) {
++			for(int32_t zCheck = cz - 1; zCheck <= cz + 1; ++zCheck) {
++				if(isSupportingBedStandFloor(a1, xCheck, a3 - 1, zCheck) &&
++				   isPassableBedStandSpace(a1, xCheck, a3, zCheck) &&
++				   isPassableBedStandSpace(a1, xCheck, a3 + 1, zCheck)) {
++					if(a5 > 0) {
++						--a5;
++						continue;
++					}
++					a6.x = xCheck;
++					a6.y = a3;
++					a6.z = zCheck;
++					return 1;
++				}
++			}
+ 		}
+ 	}
+-	for(i = v16;; ++i) {
+-		if(i > v18) {
+-			++v13;
+-			goto LABEL_11;
+-		}
+-		if(a1->isSolidBlockingTile(v13, a3 - 1, i) && a1->isEmptyTile(v13, a3, i) && a1->isEmptyTile(v13, a3 + 1, i)) {
+-			break;
++
++	// Pass 2: 2-block ring fallback at y, y-1, y+1 for walled-in double-bed alcoves
++	static const int32_t dys[3] = {0, -1, 1};
++	for(int32_t di = 0; di < 3; ++di) {
++		int32_t yc = a3 + dys[di];
++		if(yc < 1 || yc > 125) continue;
++		for(int32_t step = 1; step >= 0; --step) {
++			int32_t cx = a2 - offX * step;
++			int32_t cz = a4 - offZ * step;
++			for(int32_t dx = -2; dx <= 2; ++dx) {
++				for(int32_t dz = -2; dz <= 2; ++dz) {
++					int32_t xCheck = cx + dx;
++					int32_t zCheck = cz + dz;
++					if(isSupportingBedStandFloor(a1, xCheck, yc - 1, zCheck) &&
++					   isPassableBedStandSpace(a1, xCheck, yc, zCheck) &&
++					   isPassableBedStandSpace(a1, xCheck, yc + 1, zCheck)) {
++						if(a5 > 0) {
++							--a5;
++							continue;
++						}
++						a6.x = xCheck;
++						a6.y = yc;
++						a6.z = zCheck;
++						return 1;
++					}
++				}
++			}
+ 		}
+-LABEL_8:;
+ 	}
+-	if(a5 > 0) {
+-		--a5;
+-		goto LABEL_8;
+-	}
+-	result = 1;
+-	a6.x = v13;
+-	a6.y = a3;
+-	a6.z = i;
+-	return result;
++	return 0;
+ }
+ void BedTile::setOccupied(Level* a1, int32_t a2, int32_t a3, int32_t a4, bool_t a5) {
+ 	int32_t v5; // r6
+diff --git a/minecraftpe/impl/tile/ChestTile.cpp b/minecraftpe/impl/tile/ChestTile.cpp
+index 25dabb0..a5d911e 100644
+--- a/minecraftpe/impl/tile/ChestTile.cpp
++++ b/minecraftpe/impl/tile/ChestTile.cpp
+@@ -43,7 +43,7 @@ void ChestTile::onRemove(Level* level, int32_t x, int32_t y, int32_t z) {
+ 		if(!level->isClient) {
+ 			for(int n = 0; n < chest->getContainerSize(); ++n) {
+ 				ItemInstance* it = chest->getItem(n);
+-				if(it) {
++				if(it && it->itemClass) {
+ 					float xo = this->random.nextFloat() * 0.8f + 0.1f;
+ 					float yo = this->random.nextFloat() * 0.8f + 0.1f;
+ 					float zo = this->random.nextFloat() * 0.8f + 0.1f;
+@@ -71,7 +71,7 @@ void ChestTile::onRemove(Level* level, int32_t x, int32_t y, int32_t z) {
+ }
+ bool_t ChestTile::use(Level* level, int32_t x, int32_t y, int32_t z, Player* player) {
+ 	TileEntity* te = level->getTileEntity(x, y, z);
+-	if(te->isType(2)) {
++	if(te && te->isType(2)) {
+ 		if(!level->isClient) {
+ 			if(((ChestTileEntity*)te)->canOpen()) {
+ 				((ChestTileEntity*)te)->openBy(player);
 diff --git a/minecraftpe/impl/tile/Tile.cpp b/minecraftpe/impl/tile/Tile.cpp
 index d5536a1..181d391 100644
 --- a/minecraftpe/impl/tile/Tile.cpp
@@ -4015,7 +5086,7 @@ index d5536a1..181d391 100644
  	bool_t v17; // [sp+Ch] [bp-70h]
  	bool_t v18; // [sp+10h] [bp-6Ch]
 diff --git a/minecraftpe/impl/tile/entity/ChestTileEntity.cpp b/minecraftpe/impl/tile/entity/ChestTileEntity.cpp
-index 3f4d468..bfd2c19 100644
+index 3f4d468..bf7f0a6 100644
 --- a/minecraftpe/impl/tile/entity/ChestTileEntity.cpp
 +++ b/minecraftpe/impl/tile/entity/ChestTileEntity.cpp
 @@ -53,8 +53,8 @@ bool_t ChestTileEntity::_saveClientSideState(CompoundTag* a2) {
@@ -4104,7 +5175,7 @@ index 3f4d468..bfd2c19 100644
  }
  void ChestTileEntity::setRemoved() {
  	this->clearCache();
-@@ -322,11 +355,9 @@ std::string ChestTileEntity::getName() const{
+@@ -322,23 +355,26 @@ std::string ChestTileEntity::getName() const{
  	return this->pair ? "container.largechest" : "container.chest";
  }
  ItemInstance* ChestTileEntity::getItem(int32_t a2) {
@@ -4119,24 +5190,59 @@ index 3f4d468..bfd2c19 100644
  	if(this->isUnpaired) {
  		v3 = this->pair;
  		pair = this;
-@@ -334,10 +365,10 @@ ItemInstance* ChestTileEntity::getItem(int32_t a2) {
+ 	} else {
  		v3 = this;
  	}
++	ItemInstance* res;
  	if(a2 <= 26) {
 -		return pair->items[a2];
-+		return pair ? pair->items[a2] : nullptr;
++		res = pair ? pair->items[a2] : nullptr;
  	} else {
  		a2 -= 27;
 -		return v3->items[a2];
-+		return v3 ? v3->items[a2] : nullptr;
++		res = v3 ? v3->items[a2] : nullptr;
++	}
++	if(!res || !res->itemClass || res->count <= 0) {
++		return nullptr;
  	}
++	return res;
  }
  void ChestTileEntity::setItem(int32_t a2, ItemInstance* a3) {
+ 	int32_t v3;			   // r4
+@@ -403,7 +439,7 @@ void ChestTileEntity::stopOpen() {
+ 		if(!v1) {
+ 			this->level->tileEvent(this->posX, this->posY, this->posZ, 1, v2);
+ 		}
+-	} else {
++	} else if(this->pair) {
+ 		this->pair->stopOpen();
+ 	}
+ }
 diff --git a/minecraftpe/impl/tile/entity/FurnaceTileEntity.cpp b/minecraftpe/impl/tile/entity/FurnaceTileEntity.cpp
-index 9942a77..d8fbe93 100644
+index 9942a77..a3efdac 100644
 --- a/minecraftpe/impl/tile/entity/FurnaceTileEntity.cpp
 +++ b/minecraftpe/impl/tile/entity/FurnaceTileEntity.cpp
-@@ -49,8 +49,9 @@ ItemInstance FurnaceTileEntity::removeItem(int32_t a3, int32_t a4) {
+@@ -12,6 +12,11 @@ FurnaceTileEntity::~FurnaceTileEntity() {
+ }
+ 
+ ItemInstance* FurnaceTileEntity::getItem(int32_t a2) {
++	if(a2 < 0 || a2 >= 3) {
++		static ItemInstance s_empty;
++		s_empty.setNull();
++		return &s_empty;
++	}
+ 	return &this->inventory[a2];
+ }
+ int32_t FurnaceTileEntity::getMaxStackSize() const{
+@@ -40,6 +45,7 @@ std::string FurnaceTileEntity::getName() const{
+ 	return "Furnace";
+ }
+ ItemInstance FurnaceTileEntity::removeItem(int32_t a3, int32_t a4) {
++	if(a3 < 0 || a3 >= 3) return ItemInstance();
+ 	if(!this->inventory[a3].isNull()) {
+ 		if(this->inventory[a3].count > a4) {
+ 			ItemInstance v10 = this->inventory[a3].remove(a4);
+@@ -49,13 +55,19 @@ ItemInstance FurnaceTileEntity::removeItem(int32_t a3, int32_t a4) {
  			this->inventory[a3].setNull();
  			return ItemInstance(v10);
  		} else {
@@ -4147,7 +5253,17 @@ index 9942a77..d8fbe93 100644
  		}
  	}
  	return ItemInstance();
-@@ -65,7 +66,7 @@ void FurnaceTileEntity::setItem(int32_t a2, ItemInstance* a3) {
+ }
+ void FurnaceTileEntity::setItem(int32_t a2, ItemInstance* a3) {
++	if(a2 < 0 || a2 >= 3) return;
++	if(!a3) {
++		this->inventory[a2].setNull();
++		return;
++	}
+ 	this->inventory[a2] = *a3;
+ 	if(a3->count > this->getMaxStackSize()) {
+ 		this->inventory[a2].count = this->getMaxStackSize();
+@@ -65,7 +77,7 @@ void FurnaceTileEntity::setItem(int32_t a2, ItemInstance* a3) {
  bool_t FurnaceTileEntity::shouldSave() {
  	if(this->burnTime <= 0) {
  		int32_t v2 = 0;
@@ -4156,7 +5272,7 @@ index 9942a77..d8fbe93 100644
  			if(++v2 == 3) return 0;
  		}
  	}
-@@ -180,6 +181,9 @@ int32_t FurnaceTileEntity::getBurnDuration(const ItemInstance& a1) {
+@@ -180,6 +192,9 @@ int32_t FurnaceTileEntity::getBurnDuration(const ItemInstance& a1) {
  		if(itemID == Tile::coalBlock->blockID) {
  			return 16000;
  		}
@@ -4166,7 +5282,7 @@ index 9942a77..d8fbe93 100644
  		if(itemID == Item::bow->itemID || itemID == Item::bowl->itemID || itemID == Item::shovel_wood->itemID || itemID == Item::hoe_wood->itemID || itemID == Item::pickAxe_wood->itemID || itemID == Item::sword_wood->itemID) {
  			return 200;
  		}
-@@ -208,7 +212,10 @@ void FurnaceTileEntity::tick() {
+@@ -208,7 +223,10 @@ void FurnaceTileEntity::tick() {
  			this->field_6C = burnDuration;
  			if(burnDuration > 0) {
  				if(!this->inventory[1].isNull()) {
@@ -4178,6 +5294,93 @@ index 9942a77..d8fbe93 100644
  				}
  				v4 = 1;
  			}
+diff --git a/minecraftpe/impl/tile/entity/TileEntity.cpp b/minecraftpe/impl/tile/entity/TileEntity.cpp
+index f3d8cc9..2a7b60d 100644
+--- a/minecraftpe/impl/tile/entity/TileEntity.cpp
++++ b/minecraftpe/impl/tile/entity/TileEntity.cpp
+@@ -35,9 +35,11 @@ Packet* TileEntity::getUpdatePacket() {
+ void TileEntity::setRemoved(void) {
+ 	if(!this->removed) {
+ 		this->removed = 1;
+-		if(!this->level->isClient) {
++		if(this->level) {
+ 			for(int i = 0; i < this->level->players.size(); ++i) {
+-				this->level->players[i]->tileEntityDestroyed(this->id);
++				if(this->level->players[i]) {
++					this->level->players[i]->tileEntityDestroyed(this->id);
++				}
+ 			}
+ 		}
+ 	}
+@@ -179,6 +181,11 @@ void TileEntity::_destructionWobble(float& x, float& y, float& z) {
+ 		}
+ 	}
+ }
++extern bool g_oldpeNetherAtmosphere;
++extern float oldpe_weather_get_rain_level(float alpha);
++extern float oldpe_weather_get_thunder_level(float alpha);
++extern float oldpe_weather_get_lightning_flash(float alpha);
++
+ void TileEntity::setupLighting(bool_t a2, float a3) {
+ 	float bright; // r0
+ 	float v7; // s16
+@@ -209,7 +216,23 @@ void TileEntity::setupLighting(bool_t a2, float a3) {
+ 	}
+ 	if(a2) {
+ 		isSkyLit = this->level->isSkyLit(this->posX, this->posY, this->posZ);
++		float overcast = 0.0f;
++		if(isSkyLit && !g_oldpeNetherAtmosphere) {
++			float rain = oldpe_weather_get_rain_level(a3);
++			float thunder = oldpe_weather_get_thunder_level(a3);
++			overcast = rain > thunder ? rain : thunder;
++			if(overcast < 0.0f) overcast = 0.0f;
++			else if(overcast > 1.0f) overcast = 1.0f;
++		}
+ 		Vec3 result = isSkyLit ? this->level->getSunlightDirection(a3) : Vec3(0.40825, 0.8165, 0.40825);
++		if(overcast > 0.001f) {
++			float dirBlend = overcast * 0.85f;
++			result = Vec3(
++				result.x * (1.0f - dirBlend) + 0.15f * dirBlend,
++				result.y * (1.0f - dirBlend) + 0.977f * dirBlend,
++				result.z * (1.0f - dirBlend) + 0.15f * dirBlend
++			).normalized();
++		}
+ 		float params[4];
+ 		memset(&params, 0, sizeof(*params) * 4);
+ 		params[0] = result.x;
+@@ -256,12 +279,28 @@ void TileEntity::setupLighting(bool_t a2, float a3) {
+ 		}
+ 		ret[2] = v20;
+ 		ret[3] = 1.0;
++		v21 = (float)(v7 + v7) + 0.5;
++		float ambR = v15 * v21;
++		float ambG = v16 * v21;
++		float ambB = v17 * v21;
++		if(overcast > 0.001f) {
++			float flash = oldpe_weather_get_lightning_flash(a3);
++			float effV = v7 + flash * 0.35f;
++			if(effV > 1.0f) effV = 1.0f;
++			float ovDiffBase = 0.42f * effV;
++			float ovAmbBase = 3.40f * effV;
++			ret[0] = ret[0] * (1.0f - overcast) + (ovDiffBase * 0.95f) * overcast;
++			ret[1] = ret[1] * (1.0f - overcast) + (ovDiffBase * 0.97f) * overcast;
++			ret[2] = ret[2] * (1.0f - overcast) + (ovDiffBase * 1.00f) * overcast;
++			ambR = ambR * (1.0f - overcast) + (ovAmbBase * 0.95f) * overcast;
++			ambG = ambG * (1.0f - overcast) + (ovAmbBase * 0.97f) * overcast;
++			ambB = ambB * (1.0f - overcast) + (ovAmbBase * 1.00f) * overcast;
++		}
+ 		glLightfv(0x4000u, 0x1201u, ret);
+ 		ret[3] = 1.0;
+-		v21 = (float)(v7 + v7) + 0.5;
+-		ret[0] = v15 * v21;
+-		ret[1] = v16 * v21;
+-		ret[2] = v17 * v21;
++		ret[0] = ambR;
++		ret[1] = ambG;
++		ret[2] = ambB;
+ 		glLightfv(0x4000u, 0x1200u, ret);
+ 		v22 = 1.0;
+ 		v23 = 1.0;
 diff --git a/minecraftpe/impl/util/Util.cpp b/minecraftpe/impl/util/Util.cpp
 index 7f36d0c..14aa1ed 100644
 --- a/minecraftpe/impl/util/Util.cpp

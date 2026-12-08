@@ -22,6 +22,7 @@ keystore.txt
 
 # Private ops backend, mailer, admin dashboard, release metadata & local server address
 server/
+landing_page/
 scripts/serve.mjs
 scripts/start_server.ps1
 scripts/publish_release.mjs

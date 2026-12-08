@@ -20,6 +20,7 @@
 #include <emscripten.h>
 #include <cmath>
 #include <cstdio>
+#include <mutex>
 #include <string>
 
 extern bool oldpe_is_pointer_locked();
@@ -50,7 +51,8 @@ static bool s_chatBackPressed = false;
 static bool s_updateBadgePressed = false;
 static RectF s_updateBadgeRect;
 
-// Client update notification state
+// Client update notification state (guarded by s_updateMutex because VR VrUpdater writes from a worker thread)
+static std::mutex s_updateMutex;
 static bool s_updateAvailable = false;
 static bool s_updateDataChanged = false;
 static bool s_updatePromptShown = false;
@@ -288,6 +290,21 @@ void setNowPlaying(const char* trackTitle) {
 	s_nowPlayingUntilMs = emscripten_get_now() + 4500.0;
 }
 
+bool getNowPlaying(std::string* outText, float* outAlpha) {
+	double nowMs = emscripten_get_now();
+	if(s_nowPlayingText.empty() || s_nowPlayingUntilMs <= nowMs) {
+		return false;
+	}
+	double remMs = s_nowPlayingUntilMs - nowMs;
+	float alpha = (remMs < 1200.0) ? (float)(remMs / 1200.0) : 1.0f;
+	if(alpha <= 0.05f) {
+		return false;
+	}
+	if(outText) *outText = s_nowPlayingText;
+	if(outAlpha) *outAlpha = alpha;
+	return true;
+}
+
 bool getFullscreenState() {
 	return s_isFullscreen;
 }
@@ -314,6 +331,7 @@ void requestSwitchAccount() {
 }
 
 void setUpdateAvailable(const char* currentVer, const char* latestVer, bool dataChanged) {
+	std::lock_guard<std::mutex> lk(s_updateMutex);
 	std::string cur = (currentVer && currentVer[0]) ? std::string(currentVer) : s_currentVersion;
 	std::string lat = (latestVer && latestVer[0]) ? std::string(latestVer) : std::string();
 	if(lat.empty()) return;
@@ -327,30 +345,37 @@ void setUpdateAvailable(const char* currentVer, const char* latestVer, bool data
 }
 
 bool isUpdateAvailable() {
+	std::lock_guard<std::mutex> lk(s_updateMutex);
 	return s_updateAvailable;
 }
 
 std::string getCurrentVersion() {
+	std::lock_guard<std::mutex> lk(s_updateMutex);
 	return s_currentVersion;
 }
 
 std::string getLatestVersion() {
+	std::lock_guard<std::mutex> lk(s_updateMutex);
 	return s_latestVersion;
 }
 
 bool isDataUpdateIncluded() {
+	std::lock_guard<std::mutex> lk(s_updateMutex);
 	return s_updateDataChanged;
 }
 
 bool hasShownUpdatePrompt() {
+	std::lock_guard<std::mutex> lk(s_updateMutex);
 	return s_updatePromptShown;
 }
 
 void markUpdatePromptShown() {
+	std::lock_guard<std::mutex> lk(s_updateMutex);
 	s_updatePromptShown = true;
 }
 
 void setUpdatePromptActive(bool active) {
+	std::lock_guard<std::mutex> lk(s_updateMutex);
 	s_updatePromptActive = active;
 }
 
@@ -572,7 +597,15 @@ void render(NinecraftApp* mc) {
 
 	bool showLockHint = !mc->useTouchscreen() && L.inWorld && !mc->currentScreen && mc->mouseGrabbed && !oldpe_is_pointer_locked();
 	bool onMenuNoWorld = (mc->level == nullptr && mc->currentScreen != nullptr);
-	bool showUpdateBadge = s_updateAvailable && !s_updatePromptActive && (L.inWorld || onMenuNoWorld);
+	bool showUpdateBadge = false;
+	std::string latestVerSnap;
+	{
+		std::lock_guard<std::mutex> lk(s_updateMutex);
+		showUpdateBadge = s_updateAvailable && !s_updatePromptActive && (L.inWorld || onMenuNoWorld);
+		if(showUpdateBadge) {
+			latestVerSnap = s_latestVersion;
+		}
+	}
 	double nowMs = emscripten_get_now();
 	if(!mc->level || !mc->player || mc->player->health <= 0) {
 		s_regenUntilMs = 0.0;
@@ -766,7 +799,7 @@ void render(NinecraftApp* mc) {
 
 	// 3b. Native MC pixel badge when a newer client version is available on the server
 	if(showUpdateBadge) {
-		std::string badge = "Update v" + s_latestVersion + "!";
+		std::string badge = "Update v" + latestVerSnap + "!";
 		float bw = (float)mc->font->width(badge);
 		float bx = L.guiW - bw - 8.0f;
 		float by = (L.showHud ? 20.0f : 6.0f);

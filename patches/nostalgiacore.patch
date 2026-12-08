@@ -92,10 +92,18 @@ index dcf00cc1..bdedd016 100755
  		}
  
 diff --git a/src/API/ConsoleAPI.php b/src/API/ConsoleAPI.php
-index 574e42e7..38fe7015 100644
+index 574e42e7..c4d593cd 100644
 --- a/src/API/ConsoleAPI.php
 +++ b/src/API/ConsoleAPI.php
-@@ -223,7 +223,7 @@ class ConsoleAPI{
+@@ -20,6 +20,7 @@ class ConsoleAPI{
+ 		$this->register("help", "[page|command name]", [$this, "defaultCommands"]);
+ 		$this->register("status", "", [$this, "defaultCommands"]);
+ 		$this->register("difficulty", "<0|1|2|3>", [$this, "defaultCommands"]);
++		$this->register("pvp", "[on|off]", [$this, "defaultCommands"]);
+ 		$this->register("stop", "", [$this, "defaultCommands"]);
+ 		$this->register("defaultgamemode", "<mode>", [$this, "defaultCommands"]);
+ 
+@@ -223,12 +224,36 @@ class ConsoleAPI{
  				return "Stopping the server\n";
  			case "difficulty":
  				$s = trim(array_shift($params));
@@ -104,6 +112,35 @@ index 574e42e7..38fe7015 100644
  					$output .= "Usage: /difficulty <0|1|2|3>\n";
  					break;
  				}
+ 				$this->server->api->setProperty("difficulty", (int) $s);
+ 				return "Difficulty changed to " . $this->server->difficulty . "\n";
++			case "pvp":
++				$arg = strtolower(trim((string)($params[0] ?? "")));
++				$cur = (bool)$this->server->api->getProperty("pvp", true);
++				if($arg === "" || $arg === "status"){
++					console("[PVP] state=" . ($cur ? "on" : "off"));
++					return "PvP (friendly fire) is currently " . ($cur ? "ON" : "OFF") . ".\n";
++				}
++				if(in_array($arg, ["on", "true", "1", "enable"], true)){
++					$enable = true;
++				}elseif(in_array($arg, ["off", "false", "0", "disable"], true)){
++					$enable = false;
++				}elseif($arg === "toggle"){
++					$enable = !$cur;
++				}else{
++					return "Usage: /pvp [on|off|toggle|status]\n";
++				}
++				$this->server->api->setProperty("pvp", $enable, true);
++				foreach($this->server->api->player->getAll() as $p){
++					if($p instanceof Player && $p->connected){
++						$p->sendSettings();
++					}
++				}
++				console("[PVP] state=" . ($enable ? "on" : "off"));
++				return "PvP (friendly fire) is now " . ($enable ? "ON" : "OFF") . ".\n";
+ 			case "?":
+ 			case "help":
+ 				if(isset($params[0]) and !is_numeric($params[0])){
 diff --git a/src/API/LevelAPI.php b/src/API/LevelAPI.php
 index b9fcb543..7b7af3cd 100644
 --- a/src/API/LevelAPI.php
@@ -321,7 +358,7 @@ index e8e9f54e..96701119 100644
  		return $output;
  	}
 diff --git a/src/Player.php b/src/Player.php
-index 6c90cb8d..0d825edc 100755
+index 6c90cb8d..5e005e6e 100755
 --- a/src/Player.php
 +++ b/src/Player.php
 @@ -57,6 +57,7 @@ class Player{
@@ -343,10 +380,11 @@ index 6c90cb8d..0d825edc 100755
  	private $timeout;
  	private $connected = true;
  	private $clientID;
-@@ -92,6 +95,13 @@ class Player{
+@@ -92,6 +95,14 @@ class Player{
  	private $startAction = false;
  	public $isSleeping = false;
  	public $sleepingTime = 0;
++	public $respawnPickupUntilTick = 0;
 +	public $portalTicks = 0;
 +	public $portalCooldownUntil = 0.0;
 +	public $portalWaitExit = false;
@@ -357,7 +395,7 @@ index 6c90cb8d..0d825edc 100755
  	private $chunksOrder = [];
  	private $lastMeasure = 0;
  	private $bandwidthRaw = 0;
-@@ -101,6 +111,7 @@ class Player{
+@@ -101,6 +112,7 @@ class Player{
  	public $spawnPosition;
  	private $packetLoss = 0;
  	private $lastChunk = false;
@@ -365,7 +403,7 @@ index 6c90cb8d..0d825edc 100755
  	private $bigCnt;
  	private $packetStats;
  	private $chunkCount = [];
-@@ -279,6 +290,17 @@ class Player{
+@@ -279,6 +291,17 @@ class Player{
  		ConsoleAPI::debug("Adding expected set slot: $slot $id $meta $count");
  		$this->expectedSetSlotPackets[++$this->expectedSetSlotIndex]["$slot $id $meta $count"] = $this->server->ticks;
  	}
@@ -383,7 +421,7 @@ index 6c90cb8d..0d825edc 100755
  	
  	public function isExpectedSetSlot(int $slot, Item $item){
  		$index = "$slot {$item->getID()} {$item->getMetadata()} {$item->count}";
-@@ -314,6 +336,7 @@ class Player{
+@@ -314,27 +337,51 @@ class Player{
  	 */
  	public function sleepOn(Position $pos){
  		foreach($this->server->api->player->getAll($this->level) as $p){
@@ -391,15 +429,58 @@ index 6c90cb8d..0d825edc 100755
  			if($p->isSleeping instanceof Vector3){
  				if($pos->distance($p->isSleeping) <= 0.1){
  					return false;
-@@ -328,6 +351,7 @@ class Player{
+ 				}
+ 			}
+ 		}
+-		
+-		$this->setBedPosition($pos);
+-		$this->isSleeping = $pos;
+-		$this->sleepingTime = 0;
++
++		if($this->isSleeping !== false){
++			$this->stopSleep();
++		}
++
+ 		$meta = $this->level->level->getBlockDamage($pos->x, $pos->y, $pos->z);
  		$xoff = BedBlock::PLAYER_BED_OFFS_X[$meta & 3];
  		$zoff = BedBlock::PLAYER_BED_OFFS_Z[$meta & 3];
- 		$this->teleport(new Position($pos->x + $xoff, $pos->y + 0.9375, $pos->z + $zoff, $this->level), false, false, false, false);
+-		$this->teleport(new Position($pos->x + $xoff, $pos->y + 0.9375, $pos->z + $zoff, $this->level), false, false, false, false);
+-		//TODO change player hitbox size after he starts sleeping
++		$sleepPos = new Position($pos->x + $xoff, $pos->y + 0.5625, $pos->z + $zoff, $this->level);
++
++		$this->setBedPosition($pos);
++		$this->isSleeping = $pos;
++		$this->sleepingTime = 0;
 +		$this->forceMovement = false;
- 		//TODO change player hitbox size after he starts sleeping
++		$this->lastCorrect = new Vector3($sleepPos->x, $sleepPos->y, $sleepPos->z);
++
++		$mpk = new SetEntityMotionPacket();
++		$mpk->eid = $this->eid;
++		$mpk->speedX = 0;
++		$mpk->speedY = 0;
++		$mpk->speedZ = 0;
++		$this->dataPacketAlwaysRecover($mpk);
++
  		if($this->entity instanceof Entity){
++			$this->entity->fallY = false;
++			$this->entity->fallStart = false;
++			$this->entity->notOnGroundTicks = 0;
++			$this->entity->setSize(0.2, 0.2);
++			$this->entity->setPosition($sleepPos, $this->entity->yaw, $this->entity->pitch);
++			$this->entity->updateAABB();
++			$this->entity->resetSpeed();
++			$this->entity->updateLast();
++			$this->entity->calculateVelocity();
  			$this->entity->forceUpdateMovement = true;
-@@ -366,11 +390,70 @@ class Player{
+ 			$this->entity->updateMovement();
+ 			$this->entity->updateMetadata();
+ 		}
+-		
++
+ 		return true;
+ 	}
+ 	
+@@ -366,11 +413,70 @@ class Player{
  				return false;
  			}
  
@@ -470,7 +551,7 @@ index 6c90cb8d..0d825edc 100755
  
  				foreach($this->level->entityList as $e){
  					if($e->eid !== $this->entity->eid){
-@@ -394,7 +477,15 @@ class Player{
+@@ -394,7 +500,15 @@ class Player{
  				$this->entity->level = $this->level;
  				$this->level->entityList[$this->entity->eid] = $this->entity;
  				$this->level->players[$this->CID] = $this;
@@ -486,7 +567,7 @@ index 6c90cb8d..0d825edc 100755
  				$this->server->api->entity->spawnToAll($this->entity);
  				foreach($this->level->entityList as $e){
  					if($e->eid !== $this->entity->eid){
-@@ -406,7 +497,11 @@ class Player{
+@@ -406,7 +520,11 @@ class Player{
  							
  				$pk = new SetTimePacket;
  				$pk->time = $this->level->getTime();
@@ -499,7 +580,7 @@ index 6c90cb8d..0d825edc 100755
  				$terrain = true;
  				foreach($this->level->players as $player){
  					if($player !== $this and $player->entity instanceof Entity){
-@@ -446,11 +541,27 @@ class Player{
+@@ -446,11 +564,26 @@ class Player{
  			$this->entity->calculateVelocity();
  			if($terrain === true){
  				$this->orderChunks();
@@ -524,19 +605,29 @@ index 6c90cb8d..0d825edc 100755
 +				}
 +				$this->sendInventory();
 +				$this->sendArmor();
-+				JukeboxBlock::syncPlayingToPlayer($this);
  			}
  		}
  		
-@@ -790,6 +901,7 @@ class Player{
+@@ -470,6 +603,10 @@ class Player{
+ 		$pk->pitch = $pitch;
+ 		$pk->yaw = $yaw;
+ 		$this->dataPacketAlwaysRecover($pk);
++
++		if($levelSwitched){
++			JukeboxBlock::syncPlayingToPlayer($this);
++		}
+ 	}
+ 
+ 	/**
+@@ -789,6 +926,7 @@ class Player{
+ 			$this->sendInventorySlot($slot);
  		}
  		
++		$this->clearExpectedSetSlotsForSlot($slot);
  		if($addexpected){
-+			if($send === true) $this->clearExpectedSetSlotsForSlot($slot);
  			$this->addExpectedSetSlotPacket($slot, $item->getID(), $item->getMetadata(), $item->count);
  		}
- 		
-@@ -934,13 +1046,19 @@ class Player{
+@@ -934,13 +1072,19 @@ class Player{
  	}
  	
  	public function getNextChunk($world){
@@ -558,7 +649,7 @@ index 6c90cb8d..0d825edc 100755
  				return;
  			}else{
  				unset($this->chunkCount[$count]);
-@@ -955,7 +1073,7 @@ class Player{
+@@ -955,7 +1099,7 @@ class Player{
  		$c = key($this->chunksOrder);
  		$d = $c != null ? $this->chunksOrder[$c] : null;
  		if($c === null or $d === null){
@@ -567,7 +658,7 @@ index 6c90cb8d..0d825edc 100755
  			return false;
  		}
  
-@@ -997,7 +1115,7 @@ class Player{
+@@ -997,7 +1141,7 @@ class Player{
  		if($this->lastOrderX != ((int)$this->entity->x >> 4) || $this->lastOrderZ != ((int)$this->entity->z >> 4)){
  			$this->orderChunks();
  		}
@@ -576,7 +667,7 @@ index 6c90cb8d..0d825edc 100755
  	}
  
  	/**
-@@ -1124,10 +1242,24 @@ class Player{
+@@ -1124,10 +1268,24 @@ class Player{
  			case "tile.container.slot":
  				if($data["tile"]->level === $this->level){
  					foreach($this->windows as $id => $w){
@@ -602,31 +693,63 @@ index 6c90cb8d..0d825edc 100755
  							$pk->item = $data["slotdata"];
  							$this->blockQueueDataPacket($pk);
  						}
-@@ -1262,7 +1394,10 @@ class Player{
+@@ -1251,6 +1409,25 @@ class Player{
+ 	 *
+ 	 * @return boolean
+ 	 */
++	private function linkSurvivalHotbarSlotIfEmpty(int $invSlot): void{
++		if(($this->gamemode & 0x01) !== SURVIVAL || $invSlot < 0 || $invSlot >= 36){
++			return;
++		}
++		$limit = max(1, min(9, (int)($this->slotCount ?? 9)));
++		for($i = 0; $i < $limit; ++$i){
++			if(isset($this->hotbar[$i]) && $this->hotbar[$i] === $invSlot){
++				return;
++			}
++		}
++		for($i = 0; $i < $limit; ++$i){
++			$hs = $this->hotbar[$i] ?? -1;
++			if($hs < 0 || $hs >= 36 || $this->getSlot($hs)->getID() === AIR){
++				$this->hotbar[$i] = $invSlot;
++				return;
++			}
++		}
++	}
++
+ 	public function addItem($type, $damage, $count, $send = true, $addexpected = true, $drop=true){
+ 		$toadd = BlockAPI::getItem($type, $damage, $count);
+ 		foreach($this->inventory as $s => $item){ //force check the inventory for non-full stacks of this item first
+@@ -1261,8 +1438,12 @@ class Player{
+ 					continue;
  				}
  				$item->count += $add;
++				$this->linkSurvivalHotbarSlotIfEmpty($s);
  				if($send) $this->sendInventorySlot($s);
 -				if($addexpected) $this->addExpectedSetSlotPacket($s, $item->getID(), $item->getMetadata(), $item->count);
++				$this->clearExpectedSetSlotsForSlot($s);
 +				if($addexpected){
-+					if($send) $this->clearExpectedSetSlotsForSlot($s);
 +					$this->addExpectedSetSlotPacket($s, $item->getID(), $item->getMetadata(), $item->count);
 +				}
  				
  				$count -= $add;
  				if($count <= 0) return true;
-@@ -1276,7 +1411,10 @@ class Player{
+@@ -1273,10 +1454,14 @@ class Player{
+ 			if($item->getID() === AIR){
+ 				$add = min($toadd->getMaxStackSize(), $count);
+ 				$this->inventory[$s] = BlockAPI::getItem($type, $damage, $add);
++				$this->linkSurvivalHotbarSlotIfEmpty($s);
  				
  				if($send) $this->sendInventorySlot($s);
  				
 -				if($addexpected) $this->addExpectedSetSlotPacket($s, $type, $damage, $add);
++				$this->clearExpectedSetSlotsForSlot($s);
 +				if($addexpected){
-+					if($send) $this->clearExpectedSetSlotsForSlot($s);
 +					$this->addExpectedSetSlotPacket($s, $type, $damage, $add);
 +				}
  				$count -= $add;
  				if($count <= 0) return true;
  			}
-@@ -1419,9 +1557,9 @@ class Player{
+@@ -1419,9 +1604,9 @@ class Player{
  			for($x = $x0; $x < $x1; ++$x) {
  				for($z = $z0; $z < $z1; ++$z) {
  					for($y = $y0; $y < $y1; ++$y) {
@@ -638,7 +761,27 @@ index 6c90cb8d..0d825edc 100755
  							
  							foreach($blockBounds as $blockBound){
  								if($this->entity->boundingBox->intersectsWith($blockBound)){
-@@ -1631,8 +1769,15 @@ class Player{
+@@ -1458,7 +1643,7 @@ class Player{
+ 			if(($gm & 0x01) === 0x01 && ($gm & 0x02) === 0x02){ //gm == VIEW
+ 				$inv = [];
+ 				foreach(BlockAPI::$creative as $item){
+-					$inv[] = BlockAPI::getItem(0, 0, 1);
++					$inv[] = BlockAPI::getItem(0, 0, 0);
+ 				}
+ 			}elseif(($gm & 0x01) === 0x01){
+ 				$inv = [];
+@@ -1524,7 +1709,9 @@ class Player{
+ 			$flags |= 0x20; //Show Nametags
+ 		}
+ 		
+-		//$flags |= 0x2; //pvp
++		if($this->server->api->getProperty("pvp") == false){
++			$flags |= 0x02; // Disable client-side PvP attack prediction when server PvP is off
++		}
+ 		//$flags |= 0x4; //pve
+ 		
+ 		$pk = new AdventureSettingsPacket;
+@@ -1631,8 +1818,15 @@ class Player{
  				$hotbar = [];
  			}else if($this->gamemode !== CREATIVE){
  				$hotbar = [];
@@ -656,7 +799,7 @@ index 6c90cb8d..0d825edc 100755
  				}
  				$pk->slots = $this->inventory;
  			}else{
-@@ -1647,6 +1792,7 @@ class Player{
+@@ -1647,6 +1841,7 @@ class Player{
  			}
  			$pk->hotbar = $hotbar;
  			$this->dataPacket($pk);
@@ -664,7 +807,7 @@ index 6c90cb8d..0d825edc 100755
  			
  			$this->sendingInventoryRequired = false;
  		}
-@@ -1990,6 +2136,9 @@ class Player{
+@@ -1990,6 +2185,9 @@ class Player{
  			foreach($this->evid as $ev){
  				$this->server->deleteEvent($ev);
  			}
@@ -674,7 +817,7 @@ index 6c90cb8d..0d825edc 100755
  			if($this->username != ""){
  				$this->server->api->handle("player.quit", $this);
  				$this->save();
-@@ -2047,6 +2196,9 @@ class Player{
+@@ -2047,6 +2245,9 @@ class Player{
  				"yaw" => (float) $this->entity->yaw,
  				"pitch" => (float) $this->entity->pitch
  			]);
@@ -684,7 +827,7 @@ index 6c90cb8d..0d825edc 100755
  			$this->data->set("spawn", [
  				"level" => $this->spawnPosition->level->getName(),
  				"x" => $this->spawnPosition->x,
-@@ -2106,8 +2258,42 @@ class Player{
+@@ -2106,8 +2307,42 @@ class Player{
  		return true;
  	}
  	
@@ -727,7 +870,7 @@ index 6c90cb8d..0d825edc 100755
  		if($this->server->difficulty == 0 && $this->entity->counter % (20 * 15) == 0){
  			if($this->entity->health < 20 && $this->entity->health > 0){
  				$this->entity->setHealth(min(20, $this->entity->health + 1), "regeneration");
-@@ -2117,7 +2303,7 @@ class Player{
+@@ -2117,7 +2352,7 @@ class Player{
  		$cnt = 0;
  		foreach($this->expectedSetSlotPackets as $s => $stuff){
  			$b = current($stuff);
@@ -736,7 +879,7 @@ index 6c90cb8d..0d825edc 100755
  				++$cnt;
  				$this->removeExpectedSetSlot($s);
  			}
-@@ -2125,6 +2311,93 @@ class Player{
+@@ -2125,6 +2360,93 @@ class Player{
  		if($cnt > 0) ConsoleAPI::debug("$cnt slots were removed from {$this->iusername}'s expected queue due to timeout");
  	}
  
@@ -830,7 +973,16 @@ index 6c90cb8d..0d825edc 100755
  	public function sendPing() {
  		$pk = new PingPacket;
  		$pk->time = intdiv(hrtime(true), 1_000_000);
-@@ -2322,6 +2595,7 @@ class Player{
+@@ -2249,7 +2571,7 @@ class Player{
+ 					if(($this->gamemode & 0x01) === 0x01){
+ 						if(($this->gamemode & 0x02) === 0x02){
+ 							foreach(BlockAPI::$creative as $item){
+-								$inv[] = [0, 0, 1];
++								$inv[] = [0, 0, 0];
+ 							}
+ 						}else{
+ 							foreach(BlockAPI::$creative as $item){
+@@ -2322,6 +2644,7 @@ class Player{
  
  				$this->addEntity($this->entity);
  
@@ -838,7 +990,7 @@ index 6c90cb8d..0d825edc 100755
  				$pk = new StartGamePacket;
  				$pk->seed = $this->level->getSeed();
  				$pk->x = $this->data->get("position")["x"];
-@@ -2341,6 +2615,9 @@ class Player{
+@@ -2341,6 +2664,9 @@ class Player{
  				$pk = new SetTimePacket;
  				$pk->time = $this->level->getTime();
  				$pk->started = !$this->level->isTimeStopped();
@@ -848,7 +1000,7 @@ index 6c90cb8d..0d825edc 100755
  				$this->dataPacket($pk);
  				
  				if(($level = $this->server->api->level->get($this->data->get("spawn")["level"])) !== false){
-@@ -2387,6 +2664,9 @@ class Player{
+@@ -2387,6 +2713,9 @@ class Player{
  						$pk = new SetTimePacket;
  						$pk->time = $this->level->getTime();
  						$pk->started = !$this->level->isTimeStopped();
@@ -858,7 +1010,7 @@ index 6c90cb8d..0d825edc 100755
  						$this->dataPacketAlwaysRecover($pk);
  						
  						$pos = new Position($this->entity->x, $this->entity->y, $this->entity->z, $this->level);
-@@ -2409,6 +2689,7 @@ class Player{
+@@ -2409,6 +2738,7 @@ class Player{
  
  						$this->sendInventory();
  						$this->sendSettings();
@@ -866,7 +1018,7 @@ index 6c90cb8d..0d825edc 100755
  						$this->server->schedule(50, [$this, "orderChunks"], []);
  						$this->blocked = false;
  
-@@ -2437,7 +2718,13 @@ class Player{
+@@ -2437,7 +2767,13 @@ class Player{
  				if($this->spawned === false){
  					break;
  				}
@@ -881,7 +1033,7 @@ index 6c90cb8d..0d825edc 100755
  				
  				
  				//prevent crash caused by nan values
-@@ -2471,10 +2758,14 @@ class Player{
+@@ -2471,10 +2807,14 @@ class Player{
  					
  					$newPos = new Vector3($packet->x, $packet->y, $packet->z);
  					if($this->forceMovement instanceof Vector3){
@@ -898,16 +1050,16 @@ index 6c90cb8d..0d825edc 100755
  							break;
  						}
  					}
-@@ -2500,7 +2791,7 @@ class Player{
+@@ -2500,7 +2840,7 @@ class Player{
  				$data["eid"] = $packet->eid;
  				$data["player"] = $this;
  
 -				if($packet->slot === 0){
-+				if($packet->slot === 0 || $packet->slot === 255){
++				if($packet->slot <= 0 || $packet->slot === 255){
  					$data["slot"] = -1;
  					$data["item"] = BlockAPI::getItem(AIR, 0, 0);
  					if($this->server->handle("player.equipment.change", $data) !== false){
-@@ -2541,38 +2832,37 @@ class Player{
+@@ -2541,38 +2881,37 @@ class Player{
  				}
  				
  				if($this->server->handle("player.equipment.change", $data) !== false){
@@ -965,20 +1117,29 @@ index 6c90cb8d..0d825edc 100755
  					}
  				}else{
  					//$this->sendInventorySlot($packet->slot);
-@@ -2603,6 +2893,8 @@ class Player{
+@@ -2603,9 +2942,9 @@ class Player{
  					$this->addBlockUpdateIntoQueue($block->x, $block->y, $block->z, $block->getID(), $block->getMetadata());
  					break;
  				}
+-				$this->craftingItems = [];
+-				$this->toCraft = [];
+-				$this->craftingType = CraftingRecipes::TYPE_INVENTORY;
 +				$pendingToCraft = $this->toCraft;
 +				$pendingCraftingItems = $this->craftingItems;
- 				$this->craftingItems = [];
- 				$this->toCraft = [];
- 				$this->craftingType = CraftingRecipes::TYPE_INVENTORY;
-@@ -2633,7 +2925,15 @@ class Player{
++				$this->abortPendingCraft(true);
+ 				$packet->eid = $this->eid;
+ 				$data = [];
+ 				$data["eid"] = $packet->eid;
+@@ -2629,14 +2968,31 @@ class Player{
+ 				$hmeta = ($heldItem->getMetadata() & 0xff); //in 0.8.1 useitempacket uses byte for meta
+ 				
+ 				if($heldItem->getID() != $packet->item || $hmeta != $pmeta){
+-					$this->sendInventory();
  					if($heldItem->getID() == $packet->item && $heldItem->getMaxDurability() != false){ //id matches, meta is used as durability -> allow to perform whatever action the player wants to do
  						goto allow_use_item;
  					}
 -					ConsoleAPI::warn("{$this->username}'s heldItem doesnt match on clientside({$packet->item} {$pmeta}) and serverside({$heldItem->getID()} {$hmeta}) when using item. Resending inventory.");
++					$this->sendInventory();
 +					$craftDiag = "";
 +					if(count($pendingToCraft) > 0 || count($pendingCraftingItems) > 0){
 +						$resDesc = [];
@@ -991,7 +1152,48 @@ index 6c90cb8d..0d825edc 100755
  					
  					if($packet->face >= 0 && $packet->face <= 5){
  						$target = $this->level->getBlock($blockVector);
-@@ -2815,6 +3115,9 @@ class Player{
++						// Client opens Workbench / Stonecutter UI locally before UseItemPacket arrives;
++						// keep craftingType aligned even when resyncing held-item mismatch.
++						if($this->blocked === false && (!($this->entity->position instanceof Vector3) || $blockVector->distance($this->entity->position) <= 10)){
++							if($target->getID() === WORKBENCH){
++								$this->craftingType = CraftingRecipes::TYPE_CRAFTIGTABLE;
++							}elseif($target->getID() === STONECUTTER){
++								$this->craftingType = CraftingRecipes::TYPE_STONECUTTER;
++							}
++						}
+ 						$block = $target->getSide($packet->face);
+ 						$this->addBlockUpdateIntoQueue($target->x, $target->y, $target->z, $target->getID(), $target->getMetadata());
+ 						$this->addBlockUpdateIntoQueue($block->x, $block->y, $block->z, $block->getID(), $block->getMetadata());
+@@ -2654,7 +3010,7 @@ class Player{
+ 
+ 					if($this->blocked === true or ($this->entity->position instanceof Vector3 and $blockVector->distance($this->entity->position) > 10)){
+ 
+-					}elseif($this->getSlot($this->slot)->getID() !== $packet->item or ($this->getSlot($this->slot)->isTool() === false and $this->getSlot($this->slot)->getMetadata() !== $packet->meta)){
++					}elseif($this->getSlot($this->slot)->getID() !== $packet->item or ($this->getSlot($this->slot)->getMaxDurability() === false and ($this->getSlot($this->slot)->getMetadata() & 0xff) !== ($packet->meta & 0xff))){
+ 						$this->sendInventorySlot($this->slot);
+ 					}else{
+ 						$this->server->api->block->playerBlockAction($this, $blockVector, $packet->face, $packet->fx, $packet->fy, $packet->fz);
+@@ -2795,17 +3151,15 @@ class Player{
+ 					$this->addBlockUpdateIntoQueue($blockVector->x, $blockVector->y, $blockVector->z, $id, $meta);
+ 					break;
+ 				}
+-				$this->craftingItems = [];
+-				$this->toCraft = [];
+-				$this->craftingType = CraftingRecipes::TYPE_INVENTORY;
++				$this->abortPendingCraft(true);
+ 				$this->server->api->block->playerBlockBreak($this, $blockVector);
+ 				break;
+ 			case ProtocolInfo::PLAYER_ARMOR_EQUIPMENT_PACKET:
+ 				if($this->spawned === false or $this->blocked === true){
+ 					break;
+ 				}
+-				$this->craftingItems = [];
+ 				$this->toCraft = [];
++				$this->craftingItems = [];
+ 				$this->craftingType = CraftingRecipes::TYPE_INVENTORY;
+ 				$packet->eid = $this->eid;
+ 				for($i = 0; $i < 4; ++$i){
+@@ -2815,19 +3169,23 @@ class Player{
  					}else{
  						$s = BlockAPI::getItem($s + 256, 0, 1);
  					}
@@ -1001,21 +1203,25 @@ index 6c90cb8d..0d825edc 100755
  					$slot = $this->armor[$i];
  					
  					if($slot->getID() !== AIR && $s->getID() === AIR){
-@@ -2824,10 +3127,11 @@ class Player{
+-						$this->addItem($slot->getID(), $slot->getMetadata(), $slot->count, false);
++						$this->addItem($slot->getID(), $slot->getMetadata(), $slot->count, false, false);
+ 						$this->armor[$i] = BlockAPI::getItem(AIR, 0, 0);
+ 						$packet->slots[$i] = 255;
  					}elseif($s->getID() !== AIR and $slot->getID() === AIR and ($sl = $this->hasItem($s->getID())) !== false){
  						$this->armor[$i] = $this->getSlot($sl);
- 						$this->setSlot($sl, BlockAPI::getItem(AIR, 0, 0), false);
+-						$this->setSlot($sl, BlockAPI::getItem(AIR, 0, 0), false);
 -					}elseif($s->getID() !== AIR && $slot->getID() !== AIR and ($slot->getID() !== $s->getID() or $slot->getMetadata() !== $s->getMetadata()) and ($sl = $this->hasItem($s->getID())) !== false){
++						$this->setSlot($sl, BlockAPI::getItem(AIR, 0, 0), false, false);
 +					}elseif($s->getID() !== AIR && $slot->getID() !== AIR and $slot->getID() !== $s->getID() and ($sl = $this->hasItem($s->getID())) !== false){
  						$item = $this->armor[$i];
  						$this->armor[$i] = $this->getSlot($sl);
 -						$this->setSlot($sl, $item, false);
-+						$this->setSlot($sl, BlockAPI::getItem(AIR, 0, 0), false);
-+						$this->addItem($item->getID(), $item->getMetadata(), 1, false);
++						$this->setSlot($sl, BlockAPI::getItem(AIR, 0, 0), false, false);
++						$this->addItem($item->getID(), $item->getMetadata(), 1, false, false);
  					}else{
  						$packet->slots[$i] = 255;
  					}
-@@ -2876,12 +3180,16 @@ class Player{
+@@ -2876,12 +3234,16 @@ class Player{
  				if(@$this->entity->dead === false){
  					break;
  				}
@@ -1033,7 +1239,7 @@ index 6c90cb8d..0d825edc 100755
  				if($this->bedPosition != null){
  					[$levelname, $x, $y, $z] = $this->bedPosition;
  					$level = $this->server->api->level->get($levelname);
-@@ -2898,7 +3206,13 @@ class Player{
+@@ -2898,7 +3260,13 @@ class Player{
  					}
  				}
  				
@@ -1048,15 +1254,17 @@ index 6c90cb8d..0d825edc 100755
  				$pk = new MovePlayerPacket();
  				$pk->eid = $this->entity->eid;
  				$pk->x = $this->entity->x;
-@@ -2922,6 +3236,7 @@ class Player{
+@@ -2922,6 +3290,9 @@ class Player{
  					break;
  				}
  				$this->sendInventory();
 +				$this->sendArmor();
++				JukeboxBlock::syncPlayingToPlayer($this);
++				$this->respawnPickupUntilTick = $this->server->ticks + 25;
  				$this->blocked = false;
  				$this->server->handle("player.respawn", $this);
  				break;
-@@ -2943,21 +3258,39 @@ class Player{
+@@ -2943,21 +3314,39 @@ class Player{
  				switch($packet->event){
  					case 9: //Eating
  						$slot = $this->getSlot($this->slot);
@@ -1102,7 +1310,7 @@ index 6c90cb8d..0d825edc 100755
  						}
  						break;
  				}
-@@ -2976,7 +3309,7 @@ class Player{
+@@ -2976,19 +3365,29 @@ class Player{
  				$prevItem = $packet->item;
  				$newItem = $this->getHeldItem();
  				
@@ -1111,7 +1319,50 @@ index 6c90cb8d..0d825edc 100755
  					ConsoleAPI::debug("{$this->username}: Expected drop slot dropped");
  					$this->removeExpectedSetSlot($n);
  					return;
-@@ -3138,12 +3471,14 @@ class Player{
+ 				}
+ 				
++				$isFullInv = false;
++				if(count($this->inventory) >= 36){
++					$isFullInv = true;
++					foreach($this->inventory as $slot => $item){
++						if($item->getID() == 0){
++							$isFullInv = false;
++							break;
++						}
++					}
++				}
++				if($isFullInv && $this->craftingType !== CraftingRecipes::TYPE_INVENTORY){
++					$this->addCraftingResult(-1, $prevItem->getID(), $prevItem->getMetadata(), $prevItem->count);
++					break;
++				}
+ 				if($newItem->getID() != $prevItem->getID() || $newItem->getMetadata() != $prevItem->getMetadata()){
+ 					
+-					if(count($this->inventory) >= 36){
+-						foreach($this->inventory as $slot => $item){
+-							if($item->getID() == 0) goto inv_desync_on_drop;
+-						}
+-						
++					if($isFullInv){
+ 						$this->addCraftingResult(-1, $prevItem->getID(), $prevItem->getMetadata(), $prevItem->count);
+ 						break;
+ 					}
+@@ -3085,9 +3484,15 @@ class Player{
+ 				if($this->spawned === false){
+ 					break;
+ 				}
++				$needResyncOnClose = ($this->dirtyContainerInventory || count($this->craftingItems) > 0 || count($this->toCraft) > 0 || count($this->expectedSetSlotPackets) > 0);
++				$this->dirtyContainerInventory = false;
+ 				$this->craftingItems = [];
+ 				$this->toCraft = [];
++				$this->expectedSetSlotPackets = [];
+ 				$this->craftingType = CraftingRecipes::TYPE_INVENTORY;
++				if($needResyncOnClose){
++					$this->sendInventory();
++				}
+ 				if(isset($this->windows[$packet->windowid])){
+ 					if(is_array($this->windows[$packet->windowid])){
+ 						foreach($this->windows[$packet->windowid] as $ob){
+@@ -3138,12 +3543,14 @@ class Player{
  					
  					if(($n = $this->isExpectedSetSlot($packet->slot, $packet->item)) !== false){
  						//ConsoleAPI::debug("Expected setslot at $n found {$packet->item}");
@@ -1126,7 +1377,7 @@ index 6c90cb8d..0d825edc 100755
  					if($slot->getID() == $citem->getID() && $slot->getMetadata() == $citem->getMetadata()){
  						if($citem->count > $slot->count){ //item added, result
  							$this->addCraftingResult($packet->slot, $slot->getID(), $slot->getMetadata(), $citem->count - $slot->count);
-@@ -3152,14 +3487,91 @@ class Player{
+@@ -3152,15 +3559,102 @@ class Player{
  						}else{
  							//item synchronized
  						}
@@ -1153,10 +1404,17 @@ index 6c90cb8d..0d825edc 100755
  						$this->addCraftingResult($packet->slot, $citem->getID(), $citem->getMetadata(), $citem->count);
  					}
 +				}elseif($packet->windowid === 0x78){ // Armor window (120) — carries exact item ID & durability
-+					$this->toCraft = [];
-+					$this->craftingItems = [];
-+					$this->craftingType = CraftingRecipes::TYPE_INVENTORY;
 +					$armorIdx = (int)$packet->slot;
++					if($armorIdx >= 0 && $armorIdx <= 3 && isset($this->armor[$armorIdx]) && ($this->armor[$armorIdx] instanceof Item)){
++						$curWorn = $this->armor[$armorIdx];
++						if($curWorn->getID() !== AIR && $packet->item->getID() === AIR && count($this->craftingItems) === 0){
++							$unequipIdx = (($curWorn->getID() & 0xffff) << 16) | ($curWorn->getMetadata() & 0xffff);
++							if(isset($this->toCraft[$unequipIdx]) && array_sum($this->toCraft[$unequipIdx]) === 1){
++								unset($this->toCraft[$unequipIdx]);
++							}
++						}
++					}
++					$this->abortPendingCraft(true);
 +					if($armorIdx < 0 || $armorIdx > 3 || ($this->gamemode & 0x01) === 0x01){
 +						break;
 +					}
@@ -1180,9 +1438,9 @@ index 6c90cb8d..0d825edc 100755
 +						}
 +					}
 +					if($oldArmor->getID() !== AIR && $newId === AIR){
-+						// Unequip worn armor into first empty slot (matches client ArmorScreen::takeAndClearSlot)
++						// Unequip worn armor into first empty slot (matches client ArmorScreen::takeAndClearSlot; windowid=0 already arrived first)
 +						$this->armor[$armorIdx] = BlockAPI::getItem(AIR, 0, 0);
-+						$this->addItem($oldArmor->getID(), $oldArmor->getMetadata(), 1, false);
++						$this->addItem($oldArmor->getID(), $oldArmor->getMetadata(), 1, false, false);
 +						$this->lastArmorInvSlot = null;
 +						$this->sendArmor();
 +						break;
@@ -1208,19 +1466,23 @@ index 6c90cb8d..0d825edc 100755
 +						break;
 +					}
 +					$picked = $this->getSlot($sl);
-+					$this->setSlot($sl, BlockAPI::getItem(AIR, 0, 0), false);
++					$this->setSlot($sl, BlockAPI::getItem(AIR, 0, 0), false, false);
 +					if($oldArmor->getID() !== AIR){
-+						// Place old worn armor into first empty slot (matches client ArmorScreen::addItem)
-+						$this->addItem($oldArmor->getID(), $oldArmor->getMetadata(), 1, false);
++						// Place old worn armor into first empty slot (matches client ArmorScreen::addItem; windowid=0 already arrived first)
++						$this->addItem($oldArmor->getID(), $oldArmor->getMetadata(), 1, false, false);
 +					}
 +					$this->armor[$armorIdx] = $picked;
 +					$this->sendArmor();
 +					$this->sendArmor($this);
 +					break;
  				}else{
++					if(count($this->toCraft) > 0 || count($this->craftingItems) > 0){
++						$this->dirtyContainerInventory = true;
++					}
  					$this->toCraft = [];
  					$this->craftingItems = [];
-@@ -3176,13 +3588,22 @@ class Player{
+ 					$this->craftingType = CraftingRecipes::TYPE_INVENTORY;
+@@ -3176,13 +3670,22 @@ class Player{
  						$tile = $tiles[0];
  						$slotn = $packet->slot;
  						$offset = 0;
@@ -1244,7 +1506,7 @@ index 6c90cb8d..0d825edc 100755
  
  					$item = BlockAPI::getItem($packet->item->getID(), $packet->item->getMetadata(), $packet->item->count);
  
-@@ -3203,23 +3624,48 @@ class Player{
+@@ -3203,23 +3706,48 @@ class Player{
  						break;
  					}
  					
@@ -1297,7 +1559,7 @@ index 6c90cb8d..0d825edc 100755
  					if(($tile->class !== TILE_CHEST and $tile->class !== TILE_FURNACE) or $packet->slot < 0 or ($tile->class === TILE_CHEST and $packet->slot >= CHEST_SLOTS) or ($tile->class === TILE_FURNACE and $packet->slot >= FURNACE_SLOTS)){
  						break;
  					}
-@@ -3249,19 +3695,35 @@ class Player{
+@@ -3249,19 +3777,35 @@ class Player{
  						}
  					}
  
@@ -1337,7 +1599,7 @@ index 6c90cb8d..0d825edc 100755
  					}
  
  					$tile->setSlot($packet->slot, $item);
-@@ -3337,9 +3799,26 @@ class Player{
+@@ -3337,10 +3881,46 @@ class Player{
  	}
  	
  	public function stopSleep(){
@@ -1346,25 +1608,71 @@ index 6c90cb8d..0d825edc 100755
  		$this->sleepingTime = 0;
 +		$this->forceMovement = false;
  		if($this->entity instanceof Entity){
++			$this->entity->setSize(0.6, 1.8);
++			$standPos = null;
 +			if($bedPos instanceof Vector3 && $this->level instanceof Level){
-+				$standPos = BedBlock::findStandUpPosition($this->level, (int)$bedPos->x, (int)$bedPos->y, (int)$bedPos->z);
-+				if($standPos instanceof Position){
-+					$standPos = new Position($standPos->x + 0.5, $standPos->y + 0.1, $standPos->z + 0.5, $this->level);
++				$found = BedBlock::findStandUpPosition($this->level, (int)$bedPos->x, (int)$bedPos->y, (int)$bedPos->z);
++				if($found instanceof Position){
++					$standPos = new Position($found->x + 0.5, $found->y + 0.1, $found->z + 0.5, $this->level);
 +				}else{
-+					$standPos = new Position($bedPos->x + 0.5, $bedPos->y + 0.6, $bedPos->z + 0.5, $this->level);
++					$ceilId = $this->level->level->getBlockID((int)$bedPos->x, (int)$bedPos->y + 2, (int)$bedPos->z);
++					$safeY = BedBlock::isPassableStandSpace($ceilId) ? ($bedPos->y + 0.5625) : ($bedPos->y + 0.1);
++					$standPos = new Position($bedPos->x + 0.5, $safeY, $bedPos->z + 0.5, $this->level);
 +				}
 +				$this->entity->setPosition($standPos, $this->entity->yaw, $this->entity->pitch);
 +				$this->entity->updateAABB();
 +				$this->entity->resetSpeed();
 +				$this->entity->updateLast();
 +				$this->lastCorrect = new Vector3($standPos->x, $standPos->y, $standPos->z);
++			}else{
++				$this->entity->updateAABB();
++			}
++			// Send metadata wake-up (flag 16 = 0) BEFORE MovePlayerPacket so the client restores
++			// standing ridingHeight (1.62) before applying the wake-up stand position.
+ 			$this->entity->updateMetadata();
++			if($standPos instanceof Position){
 +				$this->entity->forceUpdateMovement = true;
 +				$this->entity->updateMovement();
++				$selfPk = new MovePlayerPacket();
++				$selfPk->eid = $this->eid;
++				$selfPk->x = $standPos->x;
++				$selfPk->y = $standPos->y;
++				$selfPk->z = $standPos->z;
++				$selfPk->yaw = $this->entity->yaw;
++				$selfPk->pitch = $this->entity->pitch;
++				$selfPk->bodyYaw = $this->entity->headYaw;
++				$this->entityQueueDataPacket($selfPk);
 +			}
- 			$this->entity->updateMetadata();
  		}
  	}
-@@ -3490,33 +3969,63 @@ class Player{
+ 
+@@ -3380,6 +3960,25 @@ class Player{
+ 	}
+ 	
+ 	public $craftingType = 0;
++	public $dirtyContainerInventory = false;
++
++	public function abortPendingCraft(bool $resetType = true){
++		$hadPending = (count($this->toCraft) > 0 || count($this->craftingItems) > 0);
++		$this->toCraft = [];
++		$this->craftingItems = [];
++		if($resetType){
++			$this->craftingType = CraftingRecipes::TYPE_INVENTORY;
++		}
++		if($hadPending){
++			if(count($this->windows) > 0){
++				$this->dirtyContainerInventory = true;
++			}else{
++				$this->expectedSetSlotPackets = [];
++				$this->sendInventory();
++			}
++		}
++	}
++
+ 	public function tryCraft(){
+ 		if(count($this->toCraft) <= 0 || count($this->craftingItems) <= 0) return;
+ 		
+@@ -3490,33 +4089,63 @@ class Player{
  		$this->craftingItems = [];
  	}
  	
@@ -1436,7 +1744,7 @@ index 6c90cb8d..0d825edc 100755
  			$this->sendInventory();
  		}
  	}
-@@ -3540,12 +4049,26 @@ class Player{
+@@ -3540,12 +4169,26 @@ class Player{
  		
  		if($it->count <= 0){
  			$this->setSlot($this->slot, BlockAPI::getItem(0, 0, 0), false);
@@ -1463,6 +1771,33 @@ index 6c90cb8d..0d825edc 100755
  		while($count > 0){
  			$remove = 0;
  			foreach($this->inventory as $s => $item){
+@@ -3563,6 +4206,7 @@ class Player{
+ 					}
+ 					if($send === true) $this->sendInventorySlot($s);
+ 					
++					$this->clearExpectedSetSlotsForSlot($s);
+ 					if($addexpected) $this->addExpectedSetSlotPacket($s, $exid, $exmeta, $excnt);
+ 					break;
+ 				}
+diff --git a/src/PocketMinecraftServer.php b/src/PocketMinecraftServer.php
+index 19669952..7c1ef5d8 100644
+--- a/src/PocketMinecraftServer.php
++++ b/src/PocketMinecraftServer.php
+@@ -731,10 +731,11 @@ class PocketMinecraftServer{
+ 					++$actionCount;
+ 					try{
+ 						$return = @call_user_func($this->schedule[$cid][0] ?? function(){}, $this->schedule[$cid][1], $this->schedule[$cid][2]); //somehow args can be null
+-					}catch(TypeError $e){
+-						$m = $e->getMessage()."\nStack trace:\n".$e->getTraceAsString();
++					}catch(\Throwable $e){
++						$m = "[" . get_class($e) . "] " . $e->getMessage()."\nStack trace:\n".$e->getTraceAsString();
+ 						ConsoleAPI::error($m);
+-						$return = false;
++						// Never permanently delete repeating core timers on a transient tick exception
++						$return = ($action["repeat"] == 0) ? false : true;
+ 					}
+ 				}else{
+ 					$return = false;
 diff --git a/src/constants/BlockIDs.php b/src/constants/BlockIDs.php
 index 52e352a2..761a129a 100755
 --- a/src/constants/BlockIDs.php
@@ -1518,7 +1853,7 @@ index 3ed7025f..3a4ccad7 100755
 +define("RECORD_WAIT", 471);
 \ No newline at end of file
 diff --git a/src/entity/Entity.php b/src/entity/Entity.php
-index d469493d..3470b4e3 100644
+index d469493d..544d117c 100644
 --- a/src/entity/Entity.php
 +++ b/src/entity/Entity.php
 @@ -8,6 +8,8 @@ class Entity extends Position
@@ -1539,7 +1874,7 @@ index d469493d..3470b4e3 100644
  		$this->state = $this->data["State"] = $this->data["State"] ?? 0;
  		$this->x = isset($this->data["x"]) ? (float) $this->data["x"] : 0;
  		$this->y = isset($this->data["y"]) ? (float) $this->data["y"] : 0;
-@@ -360,7 +364,8 @@ class Entity extends Position
+@@ -360,12 +364,13 @@ class Entity extends Position
  	{
  		if($this->class === ENTITY_PLAYER and $this->player instanceof Player and ($this->player->gamemode & 0x01) === 0){
  			$inv = [];
@@ -1549,7 +1884,55 @@ index d469493d..3470b4e3 100644
  				return [];
  			}
  			for($i = 0; $i < PLAYER_SURVIVAL_SLOTS; ++ $i){
-@@ -488,8 +493,7 @@ class Entity extends Position
+ 				$slot = $this->player->getSlot($i);
+-				$this->player->setSlot($i, BlockAPI::getItem(AIR, 0, 0));
++				$this->player->setSlot($i, BlockAPI::getItem(AIR, 0, 0), false, false);
+ 				if($slot->getID() !== AIR and $slot->count > 0){
+ 					$inv[] = array(
+ 						$slot->getID(),
+@@ -376,7 +381,7 @@ class Entity extends Position
+ 			}
+ 			for($re = 0; $re < 4; $re ++){
+ 				$slot = $this->player->getArmor($re);
+-				$this->player->setArmor($re, BlockAPI::getItem(AIR, 0, 0));
++				$this->player->setArmor($re, BlockAPI::getItem(AIR, 0, 0), false);
+ 				if($slot->getID() !== AIR and $slot->count > 0){
+ 					$inv[] = array(
+ 						$slot->getID(),
+@@ -385,6 +390,12 @@ class Entity extends Position
+ 					);
+ 				}
+ 			}
++			$this->player->hotbar = [-1, -1, -1, -1, -1, -1, -1, -1, -1];
++			$this->player->craftingItems = [];
++			$this->player->toCraft = [];
++			$this->player->expectedSetSlotPackets = [];
++			$this->player->sendInventory();
++			$this->player->sendArmor();
+ 			return $inv;
+ 		}
+ 		return [];
+@@ -392,8 +403,9 @@ class Entity extends Position
+ 
+ 	private function spawnDrops()
+ 	{
++		$pickupDelay = $this->isPlayer() ? 40 : 10;
+ 		foreach($this->getDrops() as $drop){
+-			$this->server->api->entity->drop($this, BlockAPI::getItem($drop[0] & 0xFFFF, $drop[1] & 0xFFFF, $drop[2] & 0xFF));
++			$this->server->api->entity->drop($this, BlockAPI::getItem($drop[0] & 0xFFFF, $drop[1] & 0xFFFF, $drop[2] & 0xFF), $pickupDelay);
+ 		}
+ 	}
+ 	
+@@ -438,7 +450,7 @@ class Entity extends Position
+ 		if($this->attackTimeout > 0) $this->attackTimeout -= $tickDiff;
+ 		if($this->attackTimeout < 0) $this->attackTimeout = 0;
+ 		
+-		if($this->isPlayer() && $this->player->spawned === true && $this->player->blocked !== true && !$this->dead){
++		if($this->isPlayer() && $this->player->spawned === true && $this->player->blocked !== true && !$this->dead && $this->server->ticks >= $this->player->respawnPickupUntilTick){
+ 			$myBB = $this->boundingBox->grow(1, 0.5, 1);
+ 			foreach($this->server->api->entity->getRadius($this, 2, false) as $item){
+ 				if($item->class === ENTITY_ITEM && !$item->closed && $item->spawntime > 0 && $item->delayBeforePickup <= 0){
+@@ -488,8 +500,7 @@ class Entity extends Position
  				}
  				--$this->fire;
  			}else{
@@ -1559,7 +1942,7 @@ index d469493d..3470b4e3 100644
  			}
  			
  			if($this->fire <= 0){
-@@ -499,7 +503,7 @@ class Entity extends Position
+@@ -499,7 +510,7 @@ class Entity extends Position
  
  		if($this->handleLavaMovement()){
  			if(!$this->isImmuneToFire){
@@ -1568,7 +1951,7 @@ index d469493d..3470b4e3 100644
  				$oldOnFire = $this->fire;
  				if($oldOnFire < 20*30) $this->fire = 20*30; //30 seconds
  			}
-@@ -690,7 +694,11 @@ class Entity extends Position
+@@ -690,7 +701,11 @@ class Entity extends Position
  		$this->doBlocksCollision();
  		
  		$oldFire = $this->fire;
@@ -1581,7 +1964,7 @@ index d469493d..3470b4e3 100644
  			$this->harm(1, "fire");
  			if(!$this->inWater){
  				++$this->fire;
-@@ -852,7 +860,13 @@ class Entity extends Position
+@@ -852,7 +867,13 @@ class Entity extends Position
  				$useOldGroundCheck = false;
  				$distBetweenLastAndCurrent = sqrt(($this->lastX-$this->x)*($this->lastX-$this->x) + ($this->lastY-$this->y)*($this->lastY-$this->y) + ($this->lastZ-$this->z)*($this->lastZ-$this->z));
  				if($distBetweenLastAndCurrent > 10){
@@ -1596,7 +1979,7 @@ index d469493d..3470b4e3 100644
  					$useOldGroundCheck = true;
  					goto skip_new_onground_check;
  				}
-@@ -1065,8 +1079,7 @@ class Entity extends Position
+@@ -1065,8 +1086,7 @@ class Entity extends Position
  	 */
  	public function outOfWorld(){
  		if($this->isPlayer()){
@@ -1606,7 +1989,7 @@ index d469493d..3470b4e3 100644
  		}else{
  			$this->close();
  		}
-@@ -1178,6 +1191,12 @@ class Entity extends Position
+@@ -1178,6 +1198,12 @@ class Entity extends Position
  				];
  			}
  		}
@@ -1619,7 +2002,7 @@ index d469493d..3470b4e3 100644
  		return $d;
  	}
  
-@@ -1439,6 +1458,12 @@ class Entity extends Position
+@@ -1439,6 +1465,12 @@ class Entity extends Position
  			"speedZ" => $this->speedZ,
  			
  		];
@@ -1632,7 +2015,7 @@ index d469493d..3470b4e3 100644
  		if($this->class === ENTITY_OBJECT){
  			$data["TileX"] = $this->x;
  			$data["TileY"] = $this->y;
-@@ -1456,6 +1481,9 @@ class Entity extends Position
+@@ -1456,6 +1488,9 @@ class Entity extends Position
  			
  			$data["id"] = 64; //ty shoghicp
  		}
@@ -1642,7 +2025,7 @@ index d469493d..3470b4e3 100644
  		return $data;
  	}
   
-@@ -1483,9 +1511,27 @@ class Entity extends Position
+@@ -1483,9 +1518,27 @@ class Entity extends Position
  		if (!$this->canBeAttacked) {
  			return false;
  		}
@@ -1671,7 +2054,7 @@ index d469493d..3470b4e3 100644
  				switch($this->server->difficulty){
  					//case 0: looks like mobs also have 0 attack dmg in peaceful mode
  					//	$dmg = 0;
-@@ -1499,8 +1545,15 @@ class Entity extends Position
+@@ -1499,8 +1552,15 @@ class Entity extends Position
  				}
  			}
  		}
@@ -1689,7 +2072,22 @@ index d469493d..3470b4e3 100644
  		$ret = $this->setHealth(max(- 128, $this->getHealth() - ((int) $dmg)), $cause, $force);
  		
  		if($ret && is_numeric($cause) && ($entity = $this->server->api->entity->get($cause)) != false){ //TODO simplify
-@@ -1673,7 +1726,8 @@ class Entity extends Position
+@@ -1631,8 +1691,13 @@ class Entity extends Position
+ 			if($v2 < 1) $v2 = 1;
+ 			
+ 			foreach($this->player->armor as $slot => $part){
++				if(!($part instanceof ArmorItem) || $part->count <= 0){
++					continue;
++				}
+ 				$part->hurtAndBreak($v2, $this->player, helditem: false);
+-				if($part->count <= 0) $this->player->setArmor($slot, BlockAPI::getItem(0, 0, 0), send: false);
++				if($part->count <= 0 || $part->getMetadata() >= $part->getMaxDurability()){
++					$this->player->setArmor($slot, BlockAPI::getItem(0, 0, 0), send: false);
++				}
+ 			}
+ 			$this->player->sendArmor();
+ 		}
+@@ -1673,7 +1738,8 @@ class Entity extends Position
  			"cause" => $cause
  		)) !== false or $force === true){
  			
@@ -1699,7 +2097,7 @@ index d469493d..3470b4e3 100644
  			if($harm === true && $allowHarm){
  				$pk = new EntityEventPacket;
  				$pk->eid = $this->eid;
-@@ -1708,6 +1762,25 @@ class Entity extends Position
+@@ -1708,6 +1774,25 @@ class Entity extends Position
  	public function makeDead($cause){
  		if($this->server->api->dhandle("entity.death", ["entity" => $this, "cause" => $cause]) === false) return false;
  		$this->spawnDrops();
@@ -1725,7 +2123,7 @@ index d469493d..3470b4e3 100644
  		$this->air = $this->maxAir;
  		$this->fire = 0;
  		$this->crouched = false;
-@@ -1754,6 +1827,68 @@ class Entity extends Position
+@@ -1754,6 +1839,68 @@ class Entity extends Position
  		}
  	}
  	
@@ -1795,33 +2193,296 @@ index d469493d..3470b4e3 100644
  		return 0;
  	}
 diff --git a/src/entity/Monster.php b/src/entity/Monster.php
-index be046207..c43628d8 100644
+index be046207..4ab34e7d 100644
 --- a/src/entity/Monster.php
 +++ b/src/entity/Monster.php
-@@ -24,7 +24,7 @@ class Monster extends Creature{
+@@ -3,8 +3,39 @@ class Monster extends Creature{
+ 	
+ 	public $closestPlayerToAttackEID = false;
+ 	public $closestPlayerToAttackDist = INF;
++	public $squadId = 0;
++	public $isNeutralSquad = false;
++
++	private static $nextSquadId = 1;
++	// squadId => ["lockedTargetEid" => ?int, "enemySquadId" => ?int, "ignorePlayers" => bool, "provokedByPlayerEid" => ?int, "expireTime" => float]
++	public static $squadStates = [];
++	private static $lastSquadPrune = 0.0;
++
++	public static function allocSquadId(): int{
++		return self::$nextSquadId++;
++	}
++
++	private static function pruneSquadStates(float $now): void{
++		if(($now - self::$lastSquadPrune) < 30.0) return;
++		self::$lastSquadPrune = $now;
++		foreach(self::$squadStates as $sid => $st){
++			if(($st["expireTime"] ?? 0.0) > 0.0 && $now > $st["expireTime"]){
++				unset(self::$squadStates[$sid]);
++			}
++		}
++	}
++
+ 	public function __construct(Level $level, $eid, $class, $type = 0, $data = []){
+ 		parent::__construct($level, $eid, $class, $type, $data);
++		if($level->getName() === "nether"){
++			$this->squadId = !empty($data["SquadId"]) ? (int)$data["SquadId"] : self::allocSquadId();
++		}else{
++			$this->squadId = 0;
++		}
++	}
++
++	public function isInNetherSquadSystem(): bool{
++		return ($this->level instanceof Level) && $this->level->getName() === "nether";
+ 	}
+ 	
+ 	public function getAttackDamage(){
+@@ -24,7 +55,191 @@ class Monster extends Creature{
  	}
  	
  	public function isPlayerValid(Player $player){
 -		return $player->spawned && !$player->entity->dead;
 +		return $player->spawned && !$player->entity->dead && (($player->gamemode & 0x01) === 0);
++	}
++
++	public function isSquadIgnoringPlayers(): bool{
++		if(!$this->isInNetherSquadSystem() || !empty($this->isNetherBoss) || $this->squadId <= 0) return false;
++		$st = self::$squadStates[$this->squadId] ?? null;
++		if($st === null) return false;
++		if(($st["expireTime"] ?? 0.0) > 0.0 && microtime(true) > $st["expireTime"]){
++			unset(self::$squadStates[$this->squadId]);
++			return false;
++		}
++		return !empty($st["ignorePlayers"]);
++	}
++
++	protected function getSquadMembers(): array{
++		$members = [];
++		if(!$this->isInNetherSquadSystem() || $this->squadId <= 0) return $members;
++		foreach($this->level->entityList as $e){
++			if($e instanceof Monster && !$e->closed && !$e->dead && $e->squadId === $this->squadId){
++				$members[] = $e;
++			}
++		}
++		return $members;
++	}
++
++	public function harm($dmg, $cause = "generic", $force = false){
++		$res = parent::harm($dmg, $cause, $force);
++		if(!$res || !$this->isInNetherSquadSystem() || !empty($this->isNetherBoss) || !is_numeric($cause)){
++			return $res;
++		}
++
++		$src = $this->server->api->entity->get($cause);
++		if(!($src instanceof Entity)){
++			return $res;
++		}
++		$attacker = $src;
++		if(($src instanceof Arrow || $src instanceof Projectile) && !empty($src->shooterEID)){
++			$shooter = $this->server->api->entity->get($src->shooterEID);
++			if($shooter instanceof Entity){
++				$attacker = $shooter;
++			}
++		}
++
++		if($attacker === $this || $attacker->closed || $attacker->dead){
++			return $res;
++		}
++
++		$now = microtime(true);
++		self::pruneSquadStates($now);
++
++		// Cross-squad monster friendly-fire / combat aggro transfer:
++		// If Monster A (Squad A, e.g. Skeleton) hits Monster B (Squad B):
++		// - Squad B locks its ENTIRE squad aggro onto Attacker A (and Squad A), and STOPS attacking players!
++		// - Squad A adds Squad B as an enemy while STILL keeping aggro on both players and Squad B!
++		if($attacker instanceof Monster && empty($attacker->isNetherBoss)){
++			$mySid = $this->squadId;
++			$atkSid = $attacker->squadId;
++			if($mySid > 0 && $atkSid > 0 && $mySid !== $atkSid){
++				$myState = self::$squadStates[$mySid] ?? null;
++				$alreadyInstigator = ($myState !== null && ($myState["enemySquadId"] ?? null) === $atkSid && empty($myState["ignorePlayers"]));
++
++				if($alreadyInstigator){
++					// Squad A got hit back by Squad B: keep dual aggro (Player + Squad B) and refresh timer
++					self::$squadStates[$mySid]["expireTime"] = $now + 45.0;
++				}else{
++					// Squad B got hit by Squad A (e.g. Skeleton's arrow): lock Squad B onto the attacker & ignore players
++					self::$squadStates[$mySid] = [
++						"lockedTargetEid" => $attacker->eid,
++						"enemySquadId" => $atkSid,
++						"ignorePlayers" => true,
++						"provokedByPlayerEid" => $myState["provokedByPlayerEid"] ?? null,
++						"expireTime" => $now + 45.0,
++					];
++					foreach($this->getSquadMembers() as $mate){
++						$mate->target = $attacker;
++						if($mate instanceof PigZombie && empty($mate->isNetherBoss)){
++							$mate->angerTicks = max($mate->angerTicks, 600);
++						}
++					}
++
++					// Squad A keeps attacking BOTH the player AND opposing Squad B
++					$atkState = self::$squadStates[$atkSid] ?? null;
++					if($atkState === null || empty($atkState["ignorePlayers"])){
++						self::$squadStates[$atkSid] = [
++							"lockedTargetEid" => null,
++							"enemySquadId" => $mySid,
++							"ignorePlayers" => false,
++							"provokedByPlayerEid" => $atkState["provokedByPlayerEid"] ?? null,
++							"expireTime" => $now + 45.0,
++						];
++					}
++				}
++			}
++		}
++
++		return $res;
++	}
++
++	public function resolveSquadTarget(float $rangeSquared){
++		if(!$this->isInNetherSquadSystem()){
++			return null;
++		}
++		if(!empty($this->isNetherBoss)){
++			$closestPlayer = ($this->closestPlayerToAttackDist <= $rangeSquared && isset($this->level->entityList[$this->closestPlayerToAttackEID]))
++				? $this->level->entityList[$this->closestPlayerToAttackEID]
++				: null;
++			return ($closestPlayer instanceof Entity && !$closestPlayer->closed && !$closestPlayer->dead && $closestPlayer->level === $this->level) ? $closestPlayer : null;
++		}
++
++		$now = microtime(true);
++		$st = ($this->squadId > 0) ? (self::$squadStates[$this->squadId] ?? null) : null;
++		if($st !== null && ($st["expireTime"] ?? 0.0) > 0.0 && $now > $st["expireTime"]){
++			unset(self::$squadStates[$this->squadId]);
++			$st = null;
++		}
++
++		$mobRangeSq = max($rangeSquared * 2.25, 625.0);
++		$enemyMob = null;
++		$enemyDistSq = INF;
++
++		if($st !== null){
++			$lockedEid = $st["lockedTargetEid"] ?? null;
++			if($lockedEid !== null && isset($this->level->entityList[$lockedEid])){
++				$cand = $this->level->entityList[$lockedEid];
++				if($cand instanceof Entity && !$cand->closed && !$cand->dead && $cand->level === $this->level){
++					$dx = $cand->x - $this->x;
++					$dy = $cand->y - $this->y;
++					$dz = $cand->z - $this->z;
++					$d2 = $dx * $dx + $dy * $dy + $dz * $dz;
++					if($d2 <= $mobRangeSq){
++						$enemyMob = $cand;
++						$enemyDistSq = $d2;
++					}
++				}
++			}
++
++			$enemySid = $st["enemySquadId"] ?? null;
++			if($enemyMob === null && $enemySid !== null){
++				foreach($this->level->entityList as $e){
++					if($e instanceof Monster && !$e->closed && !$e->dead && $e->squadId === $enemySid){
++						$dx = $e->x - $this->x;
++						$dy = $e->y - $this->y;
++						$dz = $e->z - $this->z;
++						$d2 = $dx * $dx + $dy * $dy + $dz * $dz;
++						if($d2 <= $mobRangeSq && $d2 < $enemyDistSq){
++							$enemyDistSq = $d2;
++							$enemyMob = $e;
++						}
++					}
++				}
++			}
++
++			if($enemyMob !== null){
++				if(!empty($st["ignorePlayers"])){
++					// Victim squad is locked onto opposing Skeleton/Squad and stops attacking players
++					return $enemyMob;
++				}
++				// Attacker squad (e.g. Skeleton's squad) fights BOTH player and opposing squad (whichever is closer)
++				$closestPlayer = ($this->closestPlayerToAttackDist <= $rangeSquared && isset($this->level->entityList[$this->closestPlayerToAttackEID]))
++					? $this->level->entityList[$this->closestPlayerToAttackEID]
++					: null;
++				if($closestPlayer instanceof Entity && !$closestPlayer->closed && !$closestPlayer->dead && $closestPlayer->level === $this->level){
++					return ($this->closestPlayerToAttackDist <= $enemyDistSq) ? $closestPlayer : $enemyMob;
++				}
++				return $enemyMob;
++			}else{
++				// Enemy target & opposing squad are all gone: clear squad feud cleanly
++				$provokedPlayer = $st["provokedByPlayerEid"] ?? null;
++				unset(self::$squadStates[$this->squadId]);
++				if($this instanceof PigZombie && $provokedPlayer === null){
++					$this->angerTicks = 0;
++				}
++			}
++		}
++
++		// Normal player targeting (neutral Pigmen return false in isPlayerValid unless provoked by a player)
++		$closestPlayer = ($this->closestPlayerToAttackDist <= $rangeSquared && isset($this->level->entityList[$this->closestPlayerToAttackEID]))
++			? $this->level->entityList[$this->closestPlayerToAttackEID]
++			: null;
++		if($closestPlayer instanceof Entity && !$closestPlayer->closed && !$closestPlayer->dead && $closestPlayer->level === $this->level){
++			if(!$closestPlayer->isPlayer() || $this->isPlayerValid($closestPlayer->player)){
++				return $closestPlayer;
++			}
++		}
++		return null;
  	}
  	
  	public function handlePrePlayerSearcher(){
 diff --git a/src/entity/ai/tasks/TaskAttackPlayer.php b/src/entity/ai/tasks/TaskAttackPlayer.php
-index 8760cd11..5ff034db 100644
+index 8760cd11..d3516d55 100644
 --- a/src/entity/ai/tasks/TaskAttackPlayer.php
 +++ b/src/entity/ai/tasks/TaskAttackPlayer.php
-@@ -50,7 +50,7 @@ class TaskAttackPlayer extends TaskBase
+@@ -20,6 +20,16 @@ class TaskAttackPlayer extends TaskBase
+ 	
+ 	public function onUpdate(EntityAI $ai)
+ 	{
++		if($ai->entity instanceof Monster && $ai->entity->isInNetherSquadSystem() && (($this->selfCounter++ % 10) === 0 || !$this->isTargetValid($ai))){
++			$resolved = $ai->entity->resolveSquadTarget((float)$this->rangeSquared);
++			if($resolved instanceof Entity){
++				$ai->entity->target = $resolved;
++			}elseif(!$this->isTargetValid($ai)){
++				$this->reset();
++				$this->onEnd($ai);
++				return false;
++			}
++		}
+ 		if(!$this->isTargetValid($ai)){
+ 			$this->reset();
+ 			$this->onEnd($ai);
+@@ -50,31 +60,52 @@ class TaskAttackPlayer extends TaskBase
  	
  	public function isTargetValid(EntityAI $ai){
  		$e = $ai->entity;
 -		if($e->target instanceof Entity && !$e->target->closed && !$e->target->dead){
 +		if($e->target instanceof Entity && !$e->target->closed && !$e->target->dead && $e->target->level === $e->level){
  			$t = $e->target;
++			if($e instanceof Monster && $e->isInNetherSquadSystem() && $t->isPlayer()){
++				if($e->isSquadIgnoringPlayers() || !$e->isPlayerValid($t->player)){
++					return false;
++				}
++			}
  			$xDiff = ($t->x - $e->x);
  			$yDiff = ($t->y - $e->y);
-@@ -64,17 +64,23 @@ class TaskAttackPlayer extends TaskBase
+ 			$zDiff = ($t->z - $e->z);
+-			return ($xDiff*$xDiff + $yDiff*$yDiff + $zDiff*$zDiff) <= $this->rangeSquared;
++			$limitSq = ($e instanceof Monster && $e->isInNetherSquadSystem() && !$t->isPlayer()) ? max($this->rangeSquared * 2.25, 625.0) : $this->rangeSquared;
++			return ($xDiff*$xDiff + $yDiff*$yDiff + $zDiff*$zDiff) <= $limitSq;
+ 		}
+ 		return false;
+ 	}
+ 	
+ 	public function tryTargeting(EntityAI $ai){
  		$e = $ai->entity;
++		if($e instanceof Monster && $e->isInNetherSquadSystem()){
++			$resolved = $e->resolveSquadTarget((float)$this->rangeSquared);
++			if($resolved instanceof Entity){
++				$e->target = $resolved;
++				return true;
++			}
++			$e->target = false;
++			return false;
++		}
  		if($e->target instanceof Entity){
  			$t = $e->target;
 -			$xDiff = ($t->x - $e->x);
@@ -1851,11 +2512,43 @@ index 8760cd11..5ff034db 100644
  			$e->target = $closestTarget; //TODO dont save entity object ?
  			return true;
  		}
+diff --git a/src/entity/ai/tasks/TaskMate.php b/src/entity/ai/tasks/TaskMate.php
+index 71480b0c..21745aa5 100644
+--- a/src/entity/ai/tasks/TaskMate.php
++++ b/src/entity/ai/tasks/TaskMate.php
+@@ -52,7 +52,9 @@ class TaskMate extends TaskBase
+ 		
+ 		$ai->entity->resetInLove();
+ 		$entpar2->resetInLove();
+-		$baby->setAge(-24000);
++		if($baby instanceof Living){
++			$baby->setAge(-24000);
++		}
+ 	}
+ 	
+ 	public function findMate(EntityAI $ai){
 diff --git a/src/entity/ai/tasks/TaskRangedAttack.php b/src/entity/ai/tasks/TaskRangedAttack.php
-index 7267e8f1..1b202c85 100644
+index 7267e8f1..c7a0ad2b 100644
 --- a/src/entity/ai/tasks/TaskRangedAttack.php
 +++ b/src/entity/ai/tasks/TaskRangedAttack.php
-@@ -50,7 +50,8 @@ class TaskRangedAttack extends \TaskBase
+@@ -25,6 +25,16 @@ class TaskRangedAttack extends \TaskBase
+ 
+ 	public function onUpdate(EntityAI $ai)
+ 	{
++		if($ai->entity instanceof Monster && $ai->entity->isInNetherSquadSystem() && (($this->selfCounter++ % 10) === 0 || !$this->isTargetValid($ai))){
++			$resolved = $ai->entity->resolveSquadTarget((float)$this->rangeSquared);
++			if($resolved instanceof Entity){
++				$ai->entity->target = $resolved;
++			}elseif(!$this->isTargetValid($ai)){
++				$this->reset();
++				$this->onEnd($ai);
++				return false;
++			}
++		}
+ 		if(!$this->isTargetValid($ai)){
+ 			$this->reset();
+ 			$this->onEnd($ai);
+@@ -50,7 +60,8 @@ class TaskRangedAttack extends \TaskBase
  		
  		if($this->attackCounter <= 0 && $this->seenTicks > 0){
  			$this->rangedAttack($ai->entity, $ai->entity->target);
@@ -1865,7 +2558,7 @@ index 7267e8f1..1b202c85 100644
  		}
  	}
  	
-@@ -68,6 +69,10 @@ class TaskRangedAttack extends \TaskBase
+@@ -68,6 +79,10 @@ class TaskRangedAttack extends \TaskBase
  		$arrow = $this->server->api->entity->add($selfEntity->level, ENTITY_OBJECT, OBJECT_ARROW, $d);
  		$arrow->shotByEntity = true;
  		$arrow->shooterEID = $selfEntity->eid;
@@ -1876,17 +2569,39 @@ index 7267e8f1..1b202c85 100644
  		$posY = ($selfEntity->y + $selfEntity->getEyeHeight() - 0.1);
  		$diffX = $target->x - $selfEntity->x;
  		$diffY = ($target->boundingBox->minY + ($target->height / 3)) - $posY;
-@@ -92,7 +97,7 @@ class TaskRangedAttack extends \TaskBase
+@@ -92,31 +107,52 @@ class TaskRangedAttack extends \TaskBase
  	
  	public function isTargetValid(EntityAI $ai){
  		$e = $ai->entity;
 -		if($e->target instanceof Entity && !$e->target->closed && !$e->target->dead){
 +		if($e->target instanceof Entity && !$e->target->closed && !$e->target->dead && $e->target->level === $e->level){
  			$t = $e->target;
++			if($e instanceof Monster && $e->isInNetherSquadSystem() && $t->isPlayer()){
++				if($e->isSquadIgnoringPlayers() || !$e->isPlayerValid($t->player)){
++					return false;
++				}
++			}
  			$xDiff = ($t->x - $e->x);
  			$yDiff = ($t->y - $e->y);
-@@ -106,17 +111,23 @@ class TaskRangedAttack extends \TaskBase
+ 			$zDiff = ($t->z - $e->z);
+-			return ($xDiff*$xDiff + $yDiff*$yDiff + $zDiff*$zDiff) <= $this->rangeSquared;
++			$limitSq = ($e instanceof Monster && $e->isInNetherSquadSystem() && !$t->isPlayer()) ? max($this->rangeSquared * 2.25, 625.0) : $this->rangeSquared;
++			return ($xDiff*$xDiff + $yDiff*$yDiff + $zDiff*$zDiff) <= $limitSq;
+ 		}
+ 		return false;
+ 	}
+ 	
+ 	public function tryTargeting(EntityAI $ai){
  		$e = $ai->entity;
++		if($e instanceof Monster && $e->isInNetherSquadSystem()){
++			$resolved = $e->resolveSquadTarget((float)$this->rangeSquared);
++			if($resolved instanceof Entity){
++				$e->target = $resolved;
++				return true;
++			}
++			$e->target = false;
++			return false;
++		}
  		if($e->target instanceof Entity){
  			$t = $e->target;
 -			$xDiff = ($t->x - $e->x);
@@ -2072,10 +2787,10 @@ index d3da8f38..bb137fcb 100644
  			[GUNPOWDER, 0, mt_rand(0,2)]
  		];
 diff --git a/src/entity/monster/PigZombie.php b/src/entity/monster/PigZombie.php
-index 8d58edc5..b04b5813 100644
+index 8d58edc5..671fdc30 100644
 --- a/src/entity/monster/PigZombie.php
 +++ b/src/entity/monster/PigZombie.php
-@@ -1,25 +1,453 @@
+@@ -1,25 +1,459 @@
  <?php
  class PigZombie extends Monster{ //TODO extends zombie
  	const TYPE = MOB_PIGMAN;
@@ -2119,6 +2834,7 @@ index 8d58edc5..b04b5813 100644
 +			$this->ai->addTask(new TaskAttackPlayer(1.20, 30));
 +		}else{
 +			$isNether = ($this->netherVariant === 4 || $this->level->getName() === "nether");
++			$this->isNeutralSquad = $isNether;
 +			if($isNether){
 +				$this->netherVariant = 4;
 +			}
@@ -2136,16 +2852,12 @@ index 8d58edc5..b04b5813 100644
 +		if($this->isNetherBoss){
 +			return parent::isPlayerValid($player);
 +		}
++		// Neutral Pigmen never proactively attack players; also stay peaceful toward players
++		// when their squad is locked onto a hostile mob (e.g. a Skeleton that shot them).
++		if($this->isSquadIgnoringPlayers()){
++			return false;
++		}
 +		if($this->angerTicks <= 0){
-+			// In Nether, Pigmen proactively lock onto players who approach within 10 blocks!
-+			if($this->level->getName() === "nether" && $player->spawned && ($player->entity instanceof Entity) && !$player->entity->dead){
-+				$dx = $player->entity->x - $this->x;
-+				$dz = $player->entity->z - $this->z;
-+				if(($dx * $dx + $dz * $dz) <= (10 * 10)){
-+					$this->angerTicks = 400;
-+					return parent::isPlayerValid($player);
-+				}
-+			}
 +			return false;
 +		}
 +		return parent::isPlayerValid($player);
@@ -2162,12 +2874,21 @@ index 8d58edc5..b04b5813 100644
 +				$this->angerTicks = 600;
 +				$this->target = $attacker;
 +				if(!$this->isNetherBoss){
-+					// Classic PigZombie pack aggro within 22 blocks
++					if($this->isInNetherSquadSystem() && $this->squadId > 0){
++						// Record player provocation on this Nether Pigman squad and clear mob-only ignore flag
++						$st = Monster::$squadStates[$this->squadId] ?? [];
++						$st["ignorePlayers"] = false;
++						$st["provokedByPlayerEid"] = $attacker->eid;
++						$st["expireTime"] = microtime(true) + 35.0;
++						Monster::$squadStates[$this->squadId] = $st;
++					}
++					// Pack aggro: nearby Pigmen within 26 blocks (plus same squad in Nether)
 +					foreach($this->level->entityList as $other){
 +						if($other instanceof PigZombie && !$other->dead && !$other->closed && !$other->isNetherBoss){
++							$sameSquad = ($this->isInNetherSquadSystem() && $this->squadId > 0 && $other->squadId === $this->squadId);
 +							$dx = $other->x - $this->x;
 +							$dz = $other->z - $this->z;
-+							if(($dx * $dx + $dz * $dz) <= (26 * 26)){
++							if($sameSquad || ($dx * $dx + $dz * $dz) <= (26 * 26)){
 +								$other->angerTicks = 600;
 +								$other->target = $attacker;
 +							}
@@ -2543,7 +3264,7 @@ index 8d58edc5..b04b5813 100644
 \ No newline at end of file
 +}
 diff --git a/src/entity/monster/Skeleton.php b/src/entity/monster/Skeleton.php
-index 246a6bc1..981d4ef7 100644
+index 246a6bc1..7125e17c 100644
 --- a/src/entity/monster/Skeleton.php
 +++ b/src/entity/monster/Skeleton.php
 @@ -4,15 +4,27 @@ class Skeleton extends Monster{
@@ -2562,7 +3283,7 @@ index 246a6bc1..981d4ef7 100644
 +		if($this->netherVariant === 2 || $this->level->getName() === "nether"){
 +			$this->netherVariant = 2;
 +			$this->isImmuneToFire = true;
-+			$this->setHealth($this->data["Health"] ?? 24, "generic", allowHarm: false);
++			$this->setHealth($this->data["Health"] ?? 14, "generic", allowHarm: false);
 +			$this->setName("Charred Skeleton");
 +			$this->ai->removeTask("TaskAttackPlayer");
 +			$this->setSpeed(0.28);
@@ -2781,7 +3502,7 @@ index f53d7248..2693385d 100644
  			[CARROT, 0, Utils::chance(0.83) ? 1 : 0],
  			[POTATO, 0, Utils::chance(0.83) ? 1 : 0],
 diff --git a/src/entity/object/Arrow.php b/src/entity/object/Arrow.php
-index 3175b23b..463eb9bd 100644
+index 3175b23b..986cf83f 100644
 --- a/src/entity/object/Arrow.php
 +++ b/src/entity/object/Arrow.php
 @@ -10,10 +10,11 @@ class Arrow extends Entity{
@@ -2797,6 +3518,18 @@ index 3175b23b..463eb9bd 100644
  	
  	function __construct(Level $level, $eid, $class, $type = 0, $data = []){
  		parent::__construct($level, $eid, $class, $type, $data);
+@@ -21,9 +22,9 @@ class Arrow extends Entity{
+ 		$this->setSize(0.5, 0.5);
+ 		$this->setName("Arrow");
+ 		$shooter = $data["shooter"] ?? false;
+-		if($shooter !== false){
++		if($shooter !== false && $shooter > 0){
+ 			$this->shooterEID = $shooter;
+-			$this->shotByPlayer = $level->entityList[$shooter]->isPlayer();
++			$this->shotByPlayer = isset($level->entityList[$shooter]) ? $level->entityList[$shooter]->isPlayer() : false;
+ 		}
+ 		$this->airTicks = $this->groundTicks = 0;
+ 		$this->inTile = $data["inTile"] ?? $this->inTile;
 @@ -169,6 +170,7 @@ class Arrow extends Entity{
  						$dist = $start->distance($v13->hitVector);
  						
@@ -2874,10 +3607,20 @@ index c7711d73..9aa5bc31 100644
  		if($yw < -170 || $yw >= 170){
  			$this->isInReverse = !$this->isInReverse;
 diff --git a/src/entity/object/PrimedTNT.php b/src/entity/object/PrimedTNT.php
-index 9714663a..c28f04a6 100644
+index 9714663a..50dfc4d4 100644
 --- a/src/entity/object/PrimedTNT.php
 +++ b/src/entity/object/PrimedTNT.php
-@@ -41,7 +41,7 @@ class PrimedTNT extends Entity{
+@@ -8,6 +8,9 @@ class PrimedTNT extends Entity{
+ 		if(!isset($this->data["fuse"])){
+ 			$this->data["fuse"] = 0;
+ 		}
++		if(!isset($this->data["power"])){
++			$this->data["power"] = 4;
++		}
+ 		$this->hasGravity = true;
+ 		$this->gravity = 0.04;
+ 		$this->setSize(0.98, 0.98);
+@@ -41,7 +44,7 @@ class PrimedTNT extends Entity{
  		
  		$this->speedY -= 0.04;
  		$this->move($this->speedX, $this->speedY, $this->speedZ);
@@ -2938,7 +3681,7 @@ index b26c2b6b..90388639 100755
  			LIT_PUMPKIN => "LitPumpkinBlock",
  			INVISIBLE_BEDROCK => "InvisibleBedrockBlock",
 diff --git a/src/material/Item.php b/src/material/Item.php
-index ca202716..d2c39d92 100755
+index ca202716..b7bd9091 100755
 --- a/src/material/Item.php
 +++ b/src/material/Item.php
 @@ -35,6 +35,7 @@ class Item{
@@ -2988,7 +3731,17 @@ index ca202716..d2c39d92 100755
  		if($this->id !== BUCKET or $this->meta === 10){
  			return FuelData::$duration[$this->id];
  		}
-@@ -348,7 +370,7 @@ class Item{
+@@ -245,7 +267,8 @@ class Item{
+ 					$player->consumeSingleItem();
+ 				}
+ 			}else{
+-				if($this->meta > $this->getMaxDurability()){
++				$limit = $this->getMaxDurability();
++				if($this->isArmor() ? ($this->meta >= $limit) : ($this->meta > $limit)){
+ 					--$this->count;
+ 				}
+ 			}
+@@ -348,7 +371,7 @@ class Item{
  			COOKED_CHICKEN => 6,
  			RAW_CHICKEN => 2,
  			MELON_SLICE => 2,
@@ -3145,10 +3898,90 @@ index c55bada5..8f94989d 100644
  		return $ret;
  	}
 diff --git a/src/material/block/misc/BedBlock.php b/src/material/block/misc/BedBlock.php
-index be845c70..177b57d3 100644
+index be845c70..19b727f5 100644
 --- a/src/material/block/misc/BedBlock.php
 +++ b/src/material/block/misc/BedBlock.php
-@@ -79,8 +79,20 @@ class BedBlock extends TransparentBlock{
+@@ -56,9 +56,42 @@ class BedBlock extends TransparentBlock{
+ 		}
+ 		
+ 	}
++	public static function isPassableStandSpace($id){
++		if($id === AIR){
++			return true;
++		}
++		if($id === FIRE || StaticBlock::getIsLiquid($id)){
++			return false;
++		}
++		if(!StaticBlock::getIsSolid($id)){
++			return true; // Torches, carpets, tall grass, flowers, snow layers, rails, etc.
++		}
++		return ($id === SIGN_POST || $id === WALL_SIGN);
++	}
++
++	public static function isSupportingStandFloor($floorId){
++		if($floorId === AIR || StaticBlock::getIsLiquid($floorId)){
++			return false;
++		}
++		if(!StaticBlock::getIsTransparent($floorId)){
++			return true;
++		}
++		if(!StaticBlock::getIsSolid($floorId)){
++			return false;
++		}
++		// Allow standing on slabs, stairs, glass, glowstone, farmland, ice, chests, etc.,
++		// while excluding beds, cactus, signs, doors, ladders, and thin panes/bars.
++		return !in_array($floorId, [
++			BED_BLOCK, CACTUS, SIGN_POST, WALL_SIGN,
++			WOOD_DOOR_BLOCK, IRON_DOOR_BLOCK, LADDER,
++			GLASS_PANE, IRON_BARS, FENCE, FENCE_GATE, COBWEB
++		], true);
++	}
++
+ 	public static function findStandUpPosition(Level $level, $x, $y, $z){
+ 		$blockMeta = $level->level->getBlockDamage($x, $y, $z);
+ 		$direction = $blockMeta & 0x3;
++		// Pass 1: Standard 1-block ring around head & foot (now allows torches/carpets/signs in headroom!)
+ 		for($v7 = 0; $v7 <= 1; ++$v7){
+ 			$minX = $x - self::HEAD_DIRECTION_OFFSETS[$direction][0] * $v7 - 1;
+ 			$minZ = $z - self::HEAD_DIRECTION_OFFSETS[$direction][1] * $v7 - 1;
+@@ -67,20 +100,55 @@ class BedBlock extends TransparentBlock{
+ 			
+ 			for($xCheck = $minX; $xCheck <= $maxX; ++$xCheck){
+ 				for($zCheck = $minZ; $zCheck <= $maxZ; ++$zCheck){
+-					$idCheck = $level->level->getBlockID($xCheck, $y - 1, $zCheck);
+-					if(!StaticBlock::getIsTransparent($idCheck) && $level->level->getBlockID($xCheck, $y, $zCheck) == 0 && $level->level->getBlockID($xCheck, $y + 1, $zCheck) == 0){
++					$floorId = $level->level->getBlockID($xCheck, $y - 1, $zCheck);
++					$bodyId = $level->level->getBlockID($xCheck, $y, $zCheck);
++					$headId = $level->level->getBlockID($xCheck, $y + 1, $zCheck);
++					if(self::isSupportingStandFloor($floorId) && self::isPassableStandSpace($bodyId) && self::isPassableStandSpace($headId)){
+ 						return new Position($xCheck, $y, $zCheck, $level);
+ 					}
+ 				}
+ 			}
+ 		}
++		// Pass 2: Walled-in double-bed alcove fallback (2-block ring at y, y-1, y+1)
++		foreach([0, -1, 1] as $dy){
++			$yc = $y + $dy;
++			if($yc < 1 || $yc > 125) continue;
++			for($v7 = 1; $v7 >= 0; --$v7){
++				$cx = $x - self::HEAD_DIRECTION_OFFSETS[$direction][0] * $v7;
++				$cz = $z - self::HEAD_DIRECTION_OFFSETS[$direction][1] * $v7;
++				for($dx = -2; $dx <= 2; ++$dx){
++					for($dz = -2; $dz <= 2; ++$dz){
++						$xCheck = $cx + $dx;
++						$zCheck = $cz + $dz;
++						$floorId = $level->level->getBlockID($xCheck, $yc - 1, $zCheck);
++						$bodyId = $level->level->getBlockID($xCheck, $yc, $zCheck);
++						$headId = $level->level->getBlockID($xCheck, $yc + 1, $zCheck);
++						if(self::isSupportingStandFloor($floorId) && self::isPassableStandSpace($bodyId) && self::isPassableStandSpace($headId)){
++							return new Position($xCheck, $yc, $zCheck, $level);
++						}
++					}
++				}
++			}
++		}
+ 		
+ 		return null;
  	}
  	
  	public function onActivate(Item $item, Player $player){
@@ -3171,7 +4004,7 @@ index be845c70..177b57d3 100644
  			return true;
  		}
  		
-@@ -124,39 +136,59 @@ class BedBlock extends TransparentBlock{
+@@ -124,39 +192,59 @@ class BedBlock extends TransparentBlock{
  		$blockSouth = $this->getSide(3);
  		$blockEast = $this->getSide(5);
  		$blockWest = $this->getSide(4);
@@ -3816,10 +4649,10 @@ index 89ebdd7a..3c02eb8d 100644
  
 diff --git a/src/material/block/solid/JukeboxBlock.php b/src/material/block/solid/JukeboxBlock.php
 new file mode 100644
-index 00000000..5522b619
+index 00000000..e07e51e0
 --- /dev/null
 +++ b/src/material/block/solid/JukeboxBlock.php
-@@ -0,0 +1,197 @@
+@@ -0,0 +1,238 @@
 +<?php
 +
 +class JukeboxBlock extends SolidBlock{
@@ -3841,8 +4674,9 @@ index 00000000..5522b619
 +		12 => [RECORD_WAIT,    "wait",    "C418 - wait",    238],
 +	];
 +
-+	// Active playback state: "level:x:y:z" => ["level" => string, "x" => int, "y" => int, "z" => int, "disc" => int, "startedAt" => float, "duration" => int]
++	// Active playback state: "level:x:y:z" => ["level" => string, "x" => int, "y" => int, "z" => int, "disc" => int, "startedAt" => float, "duration" => int, "seq" => int]
 +	public static $playing = [];
++	private static $seqCounters = [];
 +
 +	public function __construct($meta = 0){
 +		parent::__construct(JUKEBOX, $meta & 0x0F, "Jukebox");
@@ -3879,32 +4713,57 @@ index 00000000..5522b619
 +		return $levelName . ":" . $x . ":" . $y . ":" . $z;
 +	}
 +
++	private static function nextSeq(string $key): int{
++		$cur = (self::$seqCounters[$key] ?? 0) + 1;
++		if($cur > 127){
++			$cur = 1;
++		}
++		self::$seqCounters[$key] = $cur;
++		return $cur;
++	}
++
++	private static function packEventData(int $discIndex, int $offsetSec, bool $isNether, int $seq): int{
++		$clampedOffset = max(0, min(32767, $offsetSec));
++		$dimBit = $isNether ? (1 << 23) : 0;
++		$seqBits = ($seq & 0x7F) << 24;
++		return $seqBits | $dimBit | ($clampedOffset << 8) | ($discIndex & 0xFF);
++	}
++
 +	public static function broadcastPlayback(Level $level, int $x, int $y, int $z, int $discIndex, int $offsetSec = 0){
 +		$server = ServerAPI::request();
-+		$key = self::posKey($level->getName(), $x, $y, $z);
++		$lvName = $level->getName();
++		$isNether = ($lvName === "nether");
++		$key = self::posKey($lvName, $x, $y, $z);
++		$seq = self::nextSeq($key);
 +		if($discIndex >= 1 && isset(self::$DISCS[$discIndex])){
 +			self::$playing[$key] = [
-+				"level" => $level->getName(),
++				"level" => $lvName,
 +				"x" => $x,
 +				"y" => $y,
 +				"z" => $z,
 +				"disc" => $discIndex,
 +				"startedAt" => microtime(true) - max(0, $offsetSec),
 +				"duration" => self::$DISCS[$discIndex][3],
++				"seq" => $seq,
 +			];
 +		}else{
 +			unset(self::$playing[$key]);
 +			$discIndex = 0;
 +			$offsetSec = 0;
 +		}
-+		if(!empty($level->players)){
++		$players = $server->api->player->getAll($level);
++		if(!empty($players)){
 +			$pk = new LevelEventPacket;
 +			$pk->evid = LevelEventPacket::EVENT_JUKEBOX_PLAY;
 +			$pk->x = $x;
 +			$pk->y = $y;
 +			$pk->z = $z;
-+			$pk->data = ((max(0, min(65535, $offsetSec)) << 8) | ($discIndex & 0xFF));
-+			$server->api->player->broadcastPacket($level->players, $pk);
++			$pk->data = self::packEventData($discIndex, $offsetSec, $isNether, $seq);
++			foreach($players as $pl){
++				if($pl instanceof Player && $pl->connected === true && $pl->spawned === true){
++					$pl->dataPacketAlwaysRecover(clone $pk);
++				}
++			}
 +		}
 +	}
 +
@@ -3926,6 +4785,16 @@ index 00000000..5522b619
 +		}
 +		$now = microtime(true);
 +		$lvName = $player->level->getName();
++		$isNether = ($lvName === "nether");
++		// First tell client to purge any jukeboxes belonging to the other dimension (discIndex = 254)
++		$clearPk = new LevelEventPacket;
++		$clearPk->evid = LevelEventPacket::EVENT_JUKEBOX_PLAY;
++		$clearPk->x = 0;
++		$clearPk->y = 0;
++		$clearPk->z = 0;
++		$clearPk->data = self::packEventData(254, 0, $isNether, 0);
++		$player->dataPacketAlwaysRecover($clearPk);
++
 +		foreach(self::$playing as $key => $st){
 +			$elapsed = (int) floor($now - $st["startedAt"]);
 +			if($elapsed >= $st["duration"]){
@@ -3935,8 +4804,13 @@ index 00000000..5522b619
 +			if($st["level"] !== $lvName){
 +				continue;
 +			}
++			// Ensure target chunk is loaded before inspecting block state so far-away sync never wipes server playback
++			$player->level->level->loadChunk($st["x"] >> 4, $st["z"] >> 4);
 +			// Verify the jukebox block still exists with the same disc
-+			if($player->level->level->getBlockID($st["x"], $st["y"], $st["z"]) !== JUKEBOX){
++			if(
++				$player->level->level->getBlockID($st["x"], $st["y"], $st["z"]) !== JUKEBOX ||
++				($player->level->level->getBlockDamage($st["x"], $st["y"], $st["z"]) & 0x0F) !== $st["disc"]
++			){
 +				unset(self::$playing[$key]);
 +				continue;
 +			}
@@ -3945,7 +4819,7 @@ index 00000000..5522b619
 +			$pk->x = $st["x"];
 +			$pk->y = $st["y"];
 +			$pk->z = $st["z"];
-+			$pk->data = ((max(0, min(65535, $elapsed)) << 8) | ($st["disc"] & 0xFF));
++			$pk->data = self::packEventData($st["disc"], $elapsed, $isNether, (int)($st["seq"] ?? 0));
 +			$player->dataPacketAlwaysRecover($pk);
 +		}
 +	}
@@ -4424,9 +5298,18 @@ index 302afd9e..e66f04dd 100644
  }
 \ No newline at end of file
 diff --git a/src/pmf/PMF.php b/src/pmf/PMF.php
-index 8cf45ebe..7eb04f53 100644
+index 8cf45ebe..d4787dd1 100644
 --- a/src/pmf/PMF.php
 +++ b/src/pmf/PMF.php
+@@ -13,7 +13,7 @@ class PMF{
+ 		if($new === true){
+ 			$this->create($file, $type, $version);
+ 		}else{
+-			if($this->load($file) !== true){
++			if($this->load($file) === true){
+ 				$this->parseInfo();
+ 			}
+ 		}
 @@ -66,10 +66,11 @@ class PMF{
  
  	public function close(){
@@ -4442,10 +5325,84 @@ index 8cf45ebe..7eb04f53 100644
  
  	public function parseInfo(){
 diff --git a/src/pmf/PMFLevel.php b/src/pmf/PMFLevel.php
-index b86a0f28..7820d5b3 100644
+index b86a0f28..147e81d8 100644
 --- a/src/pmf/PMFLevel.php
 +++ b/src/pmf/PMFLevel.php
-@@ -274,8 +274,10 @@ class PMFLevel extends PMF{
+@@ -93,12 +93,17 @@ class PMFLevel extends PMF{
+ 	
+ 	public function writeNCData(){
+ 		$dir = dirname($this->file);
++		$file = false;
+ 		try{
+-			$file = fopen("$dir/ncleveldata.pmf", "wb");
++			$file = @fopen("$dir/ncleveldata.pmf", "wb");
++			if($file === false){
++				ConsoleAPI::error("Failed to open $dir/ncleveldata.pmf for writing.");
++				return;
++			}
+ 			fwrite($file, chr(self::NC_DATA_VERSION), 1);
+ 			fwrite($file, $this->hasLight, 16*16);
+ 		}finally{
+-			fclose($file);		
++			if(is_resource($file)) fclose($file);
+ 		}
+ 	}
+ 
+@@ -111,9 +116,15 @@ class PMFLevel extends PMF{
+ 			ConsoleAPI::notice("No NC Level data found! Old world?");
+ 			return;
+ 		}
++		$file = false;
+ 		try{
+-			$file = fopen($path, "rb");
+-			$ncdv = ord(fread($file, 1));
++			$file = @fopen($path, "rb");
++			if($file === false){
++				ConsoleAPI::error("Failed to open $path for reading.");
++				return;
++			}
++			$hdr = fread($file, 1);
++			$ncdv = ($hdr !== false && $hdr !== "") ? ord($hdr) : 0;
+ 			$v = self::NC_DATA_VERSION;
+ 			if($ncdv !== $v){
+ 				ConsoleAPI::notice("NC level data version on server($v) does not match the world($ncdv)! Creating NC level data backup.");
+@@ -122,9 +133,12 @@ class PMFLevel extends PMF{
+ 				if($f === false) ConsoleAPI::error("NC level data backup creation failed.");
+ 				else ConsoleAPI::notice("NC level data backup created. (path: $newpath)");
+ 			}
+-			$this->hasLight = fread($file, 16*16);
++			$lightData = fread($file, 16*16);
++			if(is_string($lightData) && strlen($lightData) === 16*16){
++				$this->hasLight = $lightData;
++			}
+ 		}finally{
+-			fclose($file);
++			if(is_resource($file)) fclose($file);
+ 		}
+ 	}
+ 	
+@@ -182,14 +196,18 @@ class PMFLevel extends PMF{
+ 			if($val === false) ConsoleAPI::warn("Failed to backup loctable data!");
+ 		}
+ 		
+-		$file = fopen("$dir/loctable.pmf", "wb");
++		$file = @fopen("$dir/loctable.pmf", "wb");
++		if($file === false){
++			ConsoleAPI::warn("Failed to open $dir/loctable.pmf for backup!");
++			return;
++		}
+ 		try{
+ 			$cnt = pow($this->levelData["width"], 2);
+ 			for($index = 0; $index < $cnt; ++$index){
+ 				fwrite($file, Utils::writeShort($this->locationTable[$index][0]), 2);
+ 			}
+ 		}finally{
+-			fclose($file);
++			if(is_resource($file)) fclose($file);
+ 		}
+ 		
+ 	}
+@@ -274,8 +292,10 @@ class PMFLevel extends PMF{
  	}
  
  	public function close(){
@@ -4458,7 +5415,7 @@ index b86a0f28..7820d5b3 100644
  		parent::close();
  	}
  
-@@ -408,7 +410,10 @@ class PMFLevel extends PMF{
+@@ -408,7 +428,10 @@ class PMFLevel extends PMF{
  				$this->markHasBlocklight($X, $Z);
  			}
  			
@@ -4577,10 +5534,20 @@ index 1dd447d3..754aac8d 100644
  		RAW_PORKCHOP => [COOKED_PORKCHOP, 0],
  		CLAY => [BRICK, 0],
 diff --git a/src/world/Explosion.php b/src/world/Explosion.php
-index 14472ddb..fa6646f9 100644
+index 14472ddb..539b5bb9 100644
 --- a/src/world/Explosion.php
 +++ b/src/world/Explosion.php
-@@ -185,6 +185,32 @@ class Explosion{
+@@ -60,6 +60,9 @@ class Explosion{
+ 	}
+ 	
+ 	public function explode(){
++		if($this->size < 0.1){
++			return false;
++		}
+ 		$radius = 2 * $this->size;
+ 		$server = ServerAPI::request();
+ 		if(!Explosion::$enableExplosions){ /*Disable Explosions*/
+@@ -185,6 +188,32 @@ class Explosion{
  			$z = $xyz >> 8 & 0xff;
  			$y = $xyz & 0xff;
  			
@@ -4613,7 +5580,7 @@ index 14472ddb..fa6646f9 100644
  			if($id === TNT){
  				$data = [
  					"x" => $x + 0.5,
-@@ -203,8 +229,14 @@ class Explosion{
+@@ -203,8 +232,14 @@ class Explosion{
  						$server->api->entity->drop(new Position($x + 0.5, $y, $z + 0.5, $this->level), BlockAPI::getItem($drop[0], $drop[1], $drop[2])); //id, meta, count
  					}
  				}
@@ -5247,7 +6214,7 @@ index 779afa59..cda8972c 100644
 +	}
  }
 diff --git a/src/world/MobSpawner.php b/src/world/MobSpawner.php
-index 21091ccd..0b33a71c 100644
+index 21091ccd..041481aa 100644
 --- a/src/world/MobSpawner.php
 +++ b/src/world/MobSpawner.php
 @@ -19,6 +19,9 @@ class MobSpawner{
@@ -5260,7 +6227,7 @@ index 21091ccd..0b33a71c 100644
  		if(!isset($this->entityAffectedPlayers[$living->eid])){
  			return false;
  		}
-@@ -42,74 +45,297 @@ class MobSpawner{
+@@ -42,74 +45,350 @@ class MobSpawner{
  	}
  	
  	public function handle(){
@@ -5388,6 +6355,7 @@ index 21091ccd..0b33a71c 100644
 +				// Map meta -> mob type + Nether variant
 +				$m = $spMeta & 0x07;
 +				$variant = 0;
++				$spawnerWithCreeper = false;
 +				if($m === 1){
 +					$mobType = MOB_SKELETON;
 +					$variant = $isNether ? 2 : 0;
@@ -5395,8 +6363,15 @@ index 21091ccd..0b33a71c 100644
 +					$mobType = MOB_SPIDER;
 +					$variant = $isNether ? 6 : 0;
 +				}elseif($m === 3){
-+					$mobType = MOB_CREEPER;
-+					$variant = $isNether ? 3 : 0;
++					if($isNether){
++						// Never spawn standalone Creeper packs in Nether: pair 1 Zombie/Skeleton with 1 Creeper in one squad
++						$mobType = (mt_rand(0, 1) === 0) ? MOB_ZOMBIE : MOB_SKELETON;
++						$variant = ($mobType === MOB_SKELETON) ? 2 : 5;
++						$spawnerWithCreeper = true;
++					}else{
++						$mobType = MOB_CREEPER;
++						$variant = 0;
++					}
 +				}elseif($m === 4){
 +					$mobType = MOB_PIGMAN;
 +					$variant = $isNether ? 4 : 0;
@@ -5408,9 +6383,18 @@ index 21091ccd..0b33a71c 100644
 +					$variant = $isNether ? 5 : 0;
 +				}
 +
-+				$spawnCount = $isNether ? mt_rand(1, 2) : 1;
-+				$spawnedAny = false;
++				$waveSquadId = ($isNether && $mobType !== MOB_PIG) ? Monster::allocSquadId() : 0;
++				$spawnList = [];
++				$spawnCount = $spawnerWithCreeper ? 1 : ($isNether ? mt_rand(1, 2) : 1);
 +				for($i = 0; $i < $spawnCount; ++$i){
++					$spawnList[] = [$mobType, $variant];
++				}
++				if($isNether && $spawnerWithCreeper){
++					$spawnList[] = [MOB_CREEPER, 3];
++				}
++
++				$spawnedAny = false;
++				foreach($spawnList as [$sType, $sVar]){
 +					for($try = 0; $try < 8; ++$try){
 +						$tx = $sx + mt_rand(-3, 3);
 +						$tz = $sz + mt_rand(-3, 3);
@@ -5428,12 +6412,10 @@ index 21091ccd..0b33a71c 100644
 +								"y" => $ty + 0.2,
 +								"z" => $tz + 0.5,
 +							];
-+							if($variant > 0) $data["NetherVariant"] = $variant;
-+							$ent = $server->api->entity->add($level, ENTITY_MOB, $mobType, $data);
++							if($sVar > 0) $data["NetherVariant"] = $sVar;
++							if($waveSquadId > 0) $data["SquadId"] = $waveSquadId;
++							$ent = $server->api->entity->add($level, ENTITY_MOB, $sType, $data);
 +							if($ent instanceof Entity){
-+								if($ent instanceof PigZombie && $isNether){
-+									$ent->angerTicks = 600;
-+								}
 +								$server->api->entity->spawnToAll($ent);
 +								$spawnedAny = true;
 +							}
@@ -5457,30 +6439,30 @@ index 21091ccd..0b33a71c 100644
 -			$type = mt_rand(32, 35);
 +		$isNether = ($this->level->getName() === "nether");
 +		$variant = 0;
++		$isHostileSquad = false;
 +		if($isNether){
 +			if(!self::$spawnMobs || $this->server->difficulty <= 0){
 +				return false;
 +			}
++			// Never spawn Creepers as a standalone pack: Pigmen spawn as neutral squads (no Creeper),
++			// while normal hostile squads (Skeleton / Zombie / Spider) each include 1 attached Creeper.
 +			$bias = NetherRunManager::getMobBias();
 +			$roll = mt_rand(1, 100);
 +			if($bias === "charred_snipers"){
-+				if($roll <= 25){ $type = MOB_PIGMAN; $variant = 4; }
-+				elseif($roll <= 60){ $type = MOB_SKELETON; $variant = 2; }
-+				elseif($roll <= 72){ $type = MOB_CREEPER; $variant = 3; }
-+				elseif($roll <= 86){ $type = MOB_ZOMBIE; $variant = 5; }
-+				else{ $type = MOB_SPIDER; $variant = 6; }
++				if($roll <= 28){ $type = MOB_PIGMAN; $variant = 4; }
++				elseif($roll <= 68){ $type = MOB_SKELETON; $variant = 2; $isHostileSquad = true; }
++				elseif($roll <= 85){ $type = MOB_ZOMBIE; $variant = 5; $isHostileSquad = true; }
++				else{ $type = MOB_SPIDER; $variant = 6; $isHostileSquad = true; }
 +			}elseif($bias === "sulfur_swarm"){
-+				if($roll <= 25){ $type = MOB_PIGMAN; $variant = 4; }
-+				elseif($roll <= 40){ $type = MOB_SKELETON; $variant = 2; }
-+				elseif($roll <= 70){ $type = MOB_CREEPER; $variant = 3; }
-+				elseif($roll <= 85){ $type = MOB_ZOMBIE; $variant = 5; }
-+				else{ $type = MOB_SPIDER; $variant = 6; }
++				if($roll <= 26){ $type = MOB_PIGMAN; $variant = 4; }
++				elseif($roll <= 52){ $type = MOB_SKELETON; $variant = 2; $isHostileSquad = true; }
++				elseif($roll <= 78){ $type = MOB_ZOMBIE; $variant = 5; $isHostileSquad = true; }
++				else{ $type = MOB_SPIDER; $variant = 6; $isHostileSquad = true; }
 +			}else{
 +				if($roll <= 36){ $type = MOB_PIGMAN; $variant = 4; }
-+				elseif($roll <= 54){ $type = MOB_SKELETON; $variant = 2; }
-+				elseif($roll <= 66){ $type = MOB_CREEPER; $variant = 3; }
-+				elseif($roll <= 84){ $type = MOB_ZOMBIE; $variant = 5; }
-+				else{ $type = MOB_SPIDER; $variant = 6; }
++				elseif($roll <= 58){ $type = MOB_SKELETON; $variant = 2; $isHostileSquad = true; }
++				elseif($roll <= 80){ $type = MOB_ZOMBIE; $variant = 5; $isHostileSquad = true; }
++				else{ $type = MOB_SPIDER; $variant = 6; $isHostileSquad = true; }
 +			}
  			$grassOnly = false;
  			$baby = 2;
@@ -5527,7 +6509,6 @@ index 21091ccd..0b33a71c 100644
 -				
 -				$y = $this->getSafeY($xMob, $zMob, $grassOnly, $type >= 32 && $type <= 36 && $type != 35, $type >= 32 && $type <= 36);
 -				if(!$y || $y < 0){
--					continue;
 +			if(isset($this->playerAffectedEIDS[$player->entity->eid]) && count($this->playerAffectedEIDS[$player->entity->eid]) > $this->totalMobsPerPlayer){
 +				continue;
 +			}
@@ -5535,35 +6516,31 @@ index 21091ccd..0b33a71c 100644
 +			for($att = 0; $att < $attempts; ++$att){
 +				if(isset($this->playerAffectedEIDS[$player->entity->eid]) && count($this->playerAffectedEIDS[$player->entity->eid]) > $this->totalMobsPerPlayer){
 +					break;
- 				}
--				
--				$data = $this->genPosData($xMob, $y + 0.5, $zMob);
--				if($baby != 2) $data["IsBaby"] = $baby;
--				
--				$e = $this->server->api->entity->add($this->level, 2, $type, $data);
--				
--				if($e instanceof Entity){
--					$this->server->api->entity->spawnToAll($e);
--					ConsoleAPI::debug("$type spawned at $xMob, $y, $zMob");
++				}
 +				$x = mt_rand(floor($player->entity->x - 32), ceil($player->entity->x + 32));
 +				$z = mt_rand(floor($player->entity->z - 32), ceil($player->entity->z + 32));
 +				if($x < 8 || $x > 247 || $z < 8 || $z > 247){
 +					continue;
- 				}
--				if(!isset($this->playerAffectedEIDS[$player->entity->eid])){
--					$this->playerAffectedEIDS[$player->entity->eid] = [$e->eid => true];
--				}else{
--					$this->playerAffectedEIDS[$player->entity->eid][$e->eid] = true;
++				}
 +				$diffX = $x-$player->entity->x;
 +				$diffZ = $z-$player->entity->z;
 +				$dist = $diffX*$diffX + $diffZ*$diffZ;
 +				if($dist < ($isNether ? 196 : 768)){
-+					continue;
+ 					continue;
  				}
  				
--				$this->entityAffectedPlayers[$e->eid] = $player->entity->eid;
-+				$cnt = $isNether ? mt_rand(2, 4) : mt_rand(1, 3);
+-				$data = $this->genPosData($xMob, $y + 0.5, $zMob);
+-				if($baby != 2) $data["IsBaby"] = $baby;
+-				
+-				$e = $this->server->api->entity->add($this->level, 2, $type, $data);
++				$isMonsterPack = $isNether && ($type >= 32 && $type <= 36);
++				$squadId = $isMonsterPack ? Monster::allocSquadId() : 0;
++				$cnt = $isNether ? ($isHostileSquad ? mt_rand(2, 3) : mt_rand(2, 4)) : mt_rand(1, 3);
++				$spawnedInSquad = 0;
  				
+-				if($e instanceof Entity){
+-					$this->server->api->entity->spawnToAll($e);
+-					ConsoleAPI::debug("$type spawned at $xMob, $y, $zMob");
 +				for($i = 0; $i < $cnt; ++$i){
 +					
 +					$xMob = $x + mt_rand(-3, 3);
@@ -5584,21 +6561,63 @@ index 21091ccd..0b33a71c 100644
 +					$data = $this->genPosData($xMob, $y + 0.5, $zMob);
 +					if($baby != 2) $data["IsBaby"] = $baby;
 +					if($variant > 0) $data["NetherVariant"] = $variant;
++					if($squadId > 0) $data["SquadId"] = $squadId;
 +					
 +					$e = $this->server->api->entity->add($this->level, 2, $type, $data);
 +					
 +					if($e instanceof Entity){
 +						$this->server->api->entity->spawnToAll($e);
-+						ConsoleAPI::debug("$type spawned at $xMob, $y, $zMob");
++						ConsoleAPI::debug($squadId > 0 ? "$type spawned at $xMob, $y, $zMob (squad=$squadId)" : "$type spawned at $xMob, $y, $zMob");
 +						if(!isset($this->playerAffectedEIDS[$player->entity->eid])){
 +							$this->playerAffectedEIDS[$player->entity->eid] = [$e->eid => true];
 +						}else{
 +							$this->playerAffectedEIDS[$player->entity->eid][$e->eid] = true;
 +						}
 +						$this->entityAffectedPlayers[$e->eid] = $player->entity->eid;
++						++$spawnedInSquad;
 +					}
 +					
-+				}
+ 				}
+-				if(!isset($this->playerAffectedEIDS[$player->entity->eid])){
+-					$this->playerAffectedEIDS[$player->entity->eid] = [$e->eid => true];
+-				}else{
+-					$this->playerAffectedEIDS[$player->entity->eid][$e->eid] = true;
++
++				// Attach exactly 1 Creeper to every normal hostile Nether mob squad (never for Overworld, Pigmen, or Animals)
++				if($isNether && $isHostileSquad && $spawnedInSquad > 0){
++					for($ctry = 0; $ctry < 5; ++$ctry){
++						$cxMob = $x + mt_rand(-3, 3);
++						$czMob = $z + mt_rand(-3, 3);
++						if($cxMob < 6 || $cxMob > 249 || $czMob < 6 || $czMob > 249){
++							continue;
++						}
++						if($isNether && (NetherRunManager::isInSafeEntranceZone($cxMob, $czMob) || NetherRunManager::isInBossArena($cxMob, $czMob, 24.0))){
++							continue;
++						}
++						$cy = $this->getSafeY($cxMob, $czMob, false, true, !$isNether);
++						if(!$cy || $cy < 0){
++							continue;
++						}
++						$cData = $this->genPosData($cxMob, $cy + 0.5, $czMob);
++						if($isNether) $cData["NetherVariant"] = 3;
++						$cData["SquadId"] = $squadId;
++						$ce = $this->server->api->entity->add($this->level, 2, MOB_CREEPER, $cData);
++						if($ce instanceof Entity){
++							$this->server->api->entity->spawnToAll($ce);
++							ConsoleAPI::debug("Attached Creeper spawned at $cxMob, $cy, $czMob (squad=$squadId)");
++							if(!isset($this->playerAffectedEIDS[$player->entity->eid])){
++								$this->playerAffectedEIDS[$player->entity->eid] = [$ce->eid => true];
++							}else{
++								$this->playerAffectedEIDS[$player->entity->eid][$ce->eid] = true;
++							}
++							$this->entityAffectedPlayers[$ce->eid] = $player->entity->eid;
++						}
++						break;
++					}
+ 				}
+-				
+-				$this->entityAffectedPlayers[$e->eid] = $player->entity->eid;
+-				
  			}
  		}
  		
@@ -6257,7 +7276,7 @@ index 00000000..83149825
 +	}
 +}
 diff --git a/src/world/Tile.php b/src/world/Tile.php
-index 261c657f..8f5efbbb 100644
+index 261c657f..66dfedf0 100644
 --- a/src/world/Tile.php
 +++ b/src/world/Tile.php
 @@ -69,24 +69,59 @@ class Tile extends Position{
@@ -6352,6 +7371,16 @@ index 261c657f..8f5efbbb 100644
  				$player->windows[$id] = $this;
  			}
  
+@@ -341,6 +381,9 @@ class Tile extends Position{
+ 		}
+ 		if(!($player instanceof Player)){
+ 			$player = $this->server->api->player->get($player);
++			if(!($player instanceof Player)){
++				return false;
++			}
+ 		}
+ 		switch($this->class){
+ 			case TILE_CHEST:
 diff --git a/src/world/generator/NetherRoguelikeGenerator.php b/src/world/generator/NetherRoguelikeGenerator.php
 new file mode 100644
 index 00000000..d22351d0

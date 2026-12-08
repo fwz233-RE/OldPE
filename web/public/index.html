@@ -447,12 +447,12 @@
       <div id="status">正在加载引擎与材质包…</div>
     </div>
   </div>
-  <div class="mc-footer">MCPE v0.8.1 alpha · OldPE v1.4.6</div>
+  <div class="mc-footer">MCPE v0.8.1 alpha · OldPE v1.4.11</div>
 </div>
 
 <script>
 (async () => {
-  const BUILD_VER = '1.4.6';
+  const BUILD_VER = '1.4.11';
   const DATA_VER = '7';
   const loadScript = (src) => new Promise((resolve, reject) => {
     const s = document.createElement('script');
@@ -998,9 +998,68 @@
   // 3D spatial streaming Jukebox player (on-demand /music/<slug>.mp3 with 64-block attenuation & stereo pan)
   window.OldPEJukebox = (() => {
     const MAX_DIST = 64.0;
-    const active = new Map(); // "x,y,z" -> { x, y, z, audio, src, gain, panner, slug, needsPlay }
+    const MAX_CACHED_BUFFERS = 2;
+    const active = new Map(); // "x,y,z" -> entry
+    const bufferCache = new Map(); // slug -> AudioBuffer (2-entry LRU)
+    const inflightDecodes = new Map(); // slug -> Promise<AudioBuffer>
     let audioCtx = null;
     let listener = { x: 0, y: 64, z: 0, yawDeg: 0, masterVol: 1.0, valid: false };
+
+    function decodeArrayBuffer(ctx, arrayBuf) {
+      return new Promise((resolve, reject) => {
+        let settled = false;
+        const onOk = (buf) => { if (!settled) { settled = true; resolve(buf); } };
+        const onErr = (err) => { if (!settled) { settled = true; reject(err || new Error('decode failed')); } };
+        try {
+          const ret = ctx.decodeAudioData(arrayBuf, onOk, onErr);
+          if (ret && typeof ret.then === 'function') {
+            ret.then(onOk, onErr);
+          }
+        } catch (err) {
+          onErr(err);
+        }
+      });
+    }
+
+    function loadAudioBuffer(ctx, slug) {
+      if (bufferCache.has(slug)) {
+        const cached = bufferCache.get(slug);
+        bufferCache.delete(slug);
+        bufferCache.set(slug, cached);
+        return Promise.resolve(cached);
+      }
+      if (inflightDecodes.has(slug)) {
+        return inflightDecodes.get(slug);
+      }
+      const task = (async () => {
+        let lastErr = null;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          if (attempt > 0) {
+            await new Promise((r) => setTimeout(r, 450 * attempt));
+          }
+          try {
+            const url = attempt === 0 ? `./music/${slug}.mp3` : `./music/${slug}.mp3?r=${attempt}`;
+            const res = await fetch(url);
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const ab = await res.arrayBuffer();
+            const decoded = await decodeArrayBuffer(ctx, ab);
+            bufferCache.set(slug, decoded);
+            while (bufferCache.size > MAX_CACHED_BUFFERS) {
+              const oldestKey = bufferCache.keys().next().value;
+              bufferCache.delete(oldestKey);
+            }
+            return decoded;
+          } catch (err) {
+            lastErr = err;
+          }
+        }
+        throw lastErr || new Error('Failed to load jukebox audio');
+      })().finally(() => {
+        inflightDecodes.delete(slug);
+      });
+      inflightDecodes.set(slug, task);
+      return task;
+    }
 
     function ensureAudioCtx() {
       if (audioCtx) return audioCtx;
@@ -1008,6 +1067,16 @@
       if (!AC) return null;
       try {
         audioCtx = new AC();
+        audioCtx.addEventListener('statechange', () => {
+          if (audioCtx && audioCtx.state === 'running') {
+            for (const entry of active.values()) {
+              applySpatial(entry);
+              if (entry.needsStart) {
+                tryStartEntry(entry);
+              }
+            }
+          }
+        });
       } catch {
         audioCtx = null;
       }
@@ -1015,8 +1084,8 @@
     }
 
     function applySpatial(entry) {
-      if (!entry || !entry.audio) return;
-      let vol = 0.85;
+      if (!entry || entry.disposed) return;
+      let vol = 0.0;
       let pan = 0.0;
       if (listener.valid) {
         const dx = (entry.x + 0.5) - listener.x;
@@ -1042,18 +1111,38 @@
       }
       if (entry.gain && audioCtx) {
         try {
-          entry.gain.gain.setTargetAtTime(vol, audioCtx.currentTime, 0.04);
+          if (audioCtx.state === 'running') {
+            if (Math.abs(vol - (entry.lastVol ?? -1)) > 0.002) {
+              entry.gain.gain.cancelScheduledValues(audioCtx.currentTime);
+              entry.gain.gain.setTargetAtTime(vol, audioCtx.currentTime, 0.035);
+              entry.lastVol = vol;
+            }
+          } else {
+            entry.gain.gain.value = vol;
+            entry.lastVol = vol;
+          }
         } catch {
           entry.gain.gain.value = vol;
+          entry.lastVol = vol;
         }
-      } else {
+      } else if (entry.audio) {
         try { entry.audio.volume = Math.max(0, Math.min(1, vol)); } catch {}
       }
       if (entry.panner && audioCtx) {
         try {
-          entry.panner.pan.setTargetAtTime(pan, audioCtx.currentTime, 0.04);
+          if (audioCtx.state === 'running') {
+            if (Math.abs(pan - (entry.lastPan ?? -9)) > 0.005) {
+              entry.panner.pan.cancelScheduledValues(audioCtx.currentTime);
+              entry.panner.pan.setTargetAtTime(pan, audioCtx.currentTime, 0.035);
+              entry.lastPan = pan;
+            }
+          } else {
+            entry.panner.pan.value = pan;
+            entry.lastPan = pan;
+          }
         } catch {
           entry.panner.pan.value = pan;
+          entry.lastPan = pan;
         }
       }
     }
@@ -1062,33 +1151,142 @@
       const entry = active.get(key);
       if (!entry) return;
       if (expectedEntry && entry !== expectedEntry) return;
+      entry.disposed = true;
       active.delete(key);
-      try { entry.audio.pause(); } catch {}
-      try { entry.audio.removeAttribute('src'); entry.audio.load(); } catch {}
-      try { if (entry.src) entry.src.disconnect(); } catch {}
+      if (entry.bufSrc) {
+        const s = entry.bufSrc;
+        entry.bufSrc = null;
+        try { s.onended = null; s.stop(0); } catch {}
+        try { s.disconnect(); } catch {}
+      }
+      if (entry.audio) {
+        try { entry.audio.pause(); } catch {}
+        try { entry.audio.removeAttribute('src'); entry.audio.load(); } catch {}
+      }
       try { if (entry.panner) entry.panner.disconnect(); } catch {}
       try { if (entry.gain) entry.gain.disconnect(); } catch {}
     }
 
-    function unlockAndResume() {
-      if (audioCtx && audioCtx.state === 'suspended') {
-        audioCtx.resume().catch(() => {});
-      }
-      for (const entry of active.values()) {
-        if (entry.needsPlay && entry.audio) {
-          const p = entry.audio.play();
-          if (p && typeof p.then === 'function') {
-            p.then(() => { entry.needsPlay = false; }).catch(() => {});
-          } else {
-            entry.needsPlay = false;
+    function tryStartEntry(entry) {
+      if (!entry || entry.disposed || !entry.needsStart) return;
+      entry.lastRetryMs = Date.now();
+      const elapsed = Math.max(0, (Date.now() - entry.startedAtMs) / 1000);
+
+      // Primary path: WebAudio AudioBufferSourceNode (works inside WebSocket callbacks & on iOS Safari)
+      if (entry.buffer && audioCtx) {
+        if (elapsed >= entry.buffer.duration - 0.25) {
+          disposeEntry(entry.key, entry);
+          return;
+        }
+        if (audioCtx.state !== 'running') {
+          audioCtx.resume().then(() => {
+            if (!entry.disposed && entry.needsStart) tryStartEntry(entry);
+          }).catch(() => {});
+          return;
+        }
+        try {
+          if (entry.bufSrc) {
+            try { entry.bufSrc.onended = null; entry.bufSrc.stop(0); entry.bufSrc.disconnect(); } catch {}
+            entry.bufSrc = null;
           }
+          const src = audioCtx.createBufferSource();
+          src.buffer = entry.buffer;
+          src.connect(entry.panner || entry.gain);
+          src.onended = () => {
+            if (entry.bufSrc === src) {
+              disposeEntry(entry.key, entry);
+            }
+          };
+          entry.bufSrc = src;
+          entry.needsStart = false;
+          applySpatial(entry);
+          src.start(0, elapsed);
+          return;
+        } catch (err) {
+          console.warn('[OldPEJukebox] BufferSource start error:', err);
+          entry.needsStart = true;
+        }
+      }
+
+      // Fallback path when WebAudio is unavailable: HTMLAudioElement
+      if (entry.audio) {
+        try {
+          if (Number.isFinite(entry.audio.duration) && entry.audio.duration > 0) {
+            if (elapsed >= entry.audio.duration - 0.5) {
+              disposeEntry(entry.key, entry);
+              return;
+            }
+            if (Math.abs((entry.audio.currentTime || 0) - elapsed) > 1.5) {
+              entry.audio.currentTime = elapsed;
+            }
+          }
+        } catch {}
+        applySpatial(entry);
+        const p = entry.audio.play();
+        if (p && typeof p.then === 'function') {
+          p.then(() => { entry.needsStart = false; applySpatial(entry); }).catch(() => { entry.needsStart = true; });
+        } else {
+          entry.needsStart = false;
         }
       }
     }
 
-    window.addEventListener('pointerdown', unlockAndResume, { passive: true });
-    window.addEventListener('keydown', unlockAndResume, { passive: true });
-    window.addEventListener('touchstart', unlockAndResume, { passive: true });
+    function hasPendingEntries() {
+      for (const entry of active.values()) {
+        if (entry.needsStart) return true;
+      }
+      return false;
+    }
+
+    function unlockAndResume() {
+      if (audioCtx && audioCtx.state === 'running' && !hasPendingEntries()) {
+        return;
+      }
+      // Proactively create & unlock AudioContext on the player's first gesture (including touchend/pointerup
+      // required by iOS/macOS WebKit when Emscripten calls preventDefault on touchstart).
+      const ctx = ensureAudioCtx();
+      if (ctx && ctx.state !== 'running') {
+        ctx.resume().then(() => {
+          for (const entry of active.values()) {
+            applySpatial(entry);
+            if (entry.needsStart) tryStartEntry(entry);
+          }
+        }).catch(() => {});
+      }
+      for (const entry of active.values()) {
+        if (entry.needsStart) tryStartEntry(entry);
+      }
+    }
+
+    for (const evName of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'click', 'keydown', 'keyup']) {
+      window.addEventListener(evName, unlockAndResume, { capture: true, passive: true });
+    }
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) unlockAndResume();
+    });
+
+    function startHtmlAudioFallback(entry) {
+      const audio = new Audio();
+      audio.preload = 'auto';
+      audio.loop = false;
+      audio.src = `./music/${entry.slug}.mp3`;
+      entry.audio = audio;
+      const seekToLive = () => {
+        if (entry.disposed) return;
+        try {
+          const elapsed = Math.max(0, (Date.now() - entry.startedAtMs) / 1000);
+          if (Number.isFinite(audio.duration) && elapsed >= audio.duration - 0.5) {
+            disposeEntry(entry.key, entry);
+            return;
+          }
+          if (elapsed > 0.2) audio.currentTime = elapsed;
+        } catch {}
+      };
+      audio.addEventListener('loadedmetadata', seekToLive, { once: true });
+      audio.addEventListener('ended', () => disposeEntry(entry.key, entry), { once: true });
+      audio.addEventListener('error', () => disposeEntry(entry.key, entry), { once: true });
+      tryStartEntry(entry);
+    }
 
     return {
       play(x, y, z, slug, offsetSec) {
@@ -1098,64 +1296,55 @@
         const safeSlug = String(slug).replace(/[^a-z0-9_]/gi, '');
         if (!safeSlug) return;
 
-        const audio = new Audio(`./music/${safeSlug}.mp3`);
-        audio.preload = 'auto';
-        audio.crossOrigin = 'anonymous';
-        audio.loop = false;
+        const off = Math.max(0, Number(offsetSec) || 0);
+        const entry = {
+          key, x, y, z, slug: safeSlug,
+          buffer: null, bufSrc: null, audio: null, gain: null, panner: null,
+          startedAtMs: Date.now() - off * 1000,
+          needsStart: true, disposed: false, lastRetryMs: 0,
+          lastVol: -1, lastPan: -9
+        };
 
-        const entry = { x, y, z, audio, src: null, gain: null, panner: null, slug: safeSlug, needsPlay: false };
         const ctx = ensureAudioCtx();
         if (ctx) {
+          if (ctx.state === 'suspended') {
+            ctx.resume().catch(() => {});
+          }
           try {
-            if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-            const src = ctx.createMediaElementSource(audio);
             const gain = ctx.createGain();
             gain.gain.value = 0.0;
-            let tail = src;
             if (typeof ctx.createStereoPanner === 'function') {
               const panner = ctx.createStereoPanner();
-              tail.connect(panner);
-              tail = panner;
+              panner.connect(gain);
               entry.panner = panner;
             }
-            tail.connect(gain);
             gain.connect(ctx.destination);
-            entry.src = src;
             entry.gain = gain;
           } catch {
-            entry.src = null;
             entry.gain = null;
             entry.panner = null;
           }
         }
 
-        const off = Math.max(0, Number(offsetSec) || 0);
-        if (off > 0) {
-          let sought = false;
-          const applySeek = () => {
-            if (sought) return;
-            sought = true;
-            try {
-              if (Number.isFinite(audio.duration) && off >= audio.duration - 0.5) {
-                disposeEntry(key, entry);
-                return;
-              }
-              audio.currentTime = off;
-            } catch {}
-          };
-          audio.addEventListener('loadedmetadata', applySeek, { once: true });
-          audio.addEventListener('canplay', applySeek, { once: true });
-        }
-
-        audio.addEventListener('ended', () => disposeEntry(key, entry), { once: true });
-        audio.addEventListener('error', () => disposeEntry(key, entry), { once: true });
-
         active.set(key, entry);
         applySpatial(entry);
 
-        const p = audio.play();
-        if (p && typeof p.catch === 'function') {
-          p.catch(() => { entry.needsPlay = true; });
+        if (ctx && entry.gain) {
+          loadAudioBuffer(ctx, safeSlug).then((buffer) => {
+            if (entry.disposed || active.get(key) !== entry) return;
+            entry.buffer = buffer;
+            tryStartEntry(entry);
+          }).catch((err) => {
+            if (entry.disposed || active.get(key) !== entry) return;
+            console.warn('[OldPEJukebox] WebAudio decode fallback to <audio>:', safeSlug, err);
+            try { if (entry.panner) entry.panner.disconnect(); } catch {}
+            try { if (entry.gain) entry.gain.disconnect(); } catch {}
+            entry.panner = null;
+            entry.gain = null;
+            startHtmlAudioFallback(entry);
+          });
+        } else {
+          startHtmlAudioFallback(entry);
         }
       },
       stop(x, y, z) {
@@ -1173,8 +1362,15 @@
         listener.yawDeg = yawDeg;
         listener.masterVol = Number.isFinite(masterVol) ? masterVol : 1.0;
         listener.valid = true;
+        if (audioCtx && audioCtx.state !== 'running' && active.size > 0) {
+          audioCtx.resume().catch(() => {});
+        }
+        const now = Date.now();
         for (const entry of active.values()) {
           applySpatial(entry);
+          if (entry.needsStart && (entry.buffer || entry.audio) && (now - (entry.lastRetryMs || 0)) >= 1200) {
+            tryStartEntry(entry);
+          }
         }
       },
       getActiveCount() {
