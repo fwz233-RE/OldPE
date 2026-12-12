@@ -447,12 +447,12 @@
       <div id="status">正在加载引擎与材质包…</div>
     </div>
   </div>
-  <div class="mc-footer">MCPE v0.8.1 alpha · OldPE v1.4.11</div>
+  <div class="mc-footer">MCPE v0.8.1 alpha · OldPE v1.4.12</div>
 </div>
 
 <script>
 (async () => {
-  const BUILD_VER = '1.4.11';
+  const BUILD_VER = '1.4.12';
   const DATA_VER = '7';
   const loadScript = (src) => new Promise((resolve, reject) => {
     const s = document.createElement('script');
@@ -553,9 +553,9 @@
       readySection.classList.remove('hidden');
       const roleTag = auth.role === 'owner' ? ' (服主)' : (auth.role === 'op' ? ' (OP)' : '');
       loggedUsername.textContent = auth.username + roleTag;
-      const isStaff = auth.role === 'owner' || auth.role === 'op';
+      const isStaff = auth.role === 'owner';
       adminLinkBtn.classList.toggle('hidden', !isStaff);
-      adminLinkBtn.textContent = auth.role === 'owner' ? '打开服主管理后台' : '打开 OP 管理后台';
+      adminLinkBtn.textContent = '打开服主管理后台';
       pwdForm.classList.add('hidden');
       mailForm.classList.add('hidden');
       refreshMailUI();
