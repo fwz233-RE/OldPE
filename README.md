@@ -61,7 +61,7 @@
 
 ```bash
 # 通过 ADB 安装到 Quest / PICO（也可直接用 SideQuest 或头显自带文件管理器安装）
-adb install -r oldpe-vr-1.5.3.apk
+adb install -r oldpe-vr-1.5.4.apk
 ```
 
 - **支持设备**：
@@ -97,7 +97,7 @@ adb install -r oldpe-vr-1.5.3.apk
 | **`Menu`（左手菜单键）** | 打开 **暂停菜单**（含在线玩家与实时地图） | 返回上一级 |
 | **左扳机 / 左侧握** | 快捷栏下一格 / 上一格（附触觉震动） | — |
 | **左摇杆 / 按下左摇杆** | 前后左右移动 / 丢弃当前手持物品 | 滚动列表 |
-| **右摇杆左右 / 按下右摇杆** | 30° 舒适瞬转 / 校准身高与重置菜单位置 | 滚动列表 / 重置面板位置 |
+| **右摇杆左右 / 上下 / 按下** | 30° 舒适瞬转 / 创造飞行升降 / 校准身高与重置菜单位置 | 滚动列表 / 重置面板位置 |
 
 ---
 
@@ -145,7 +145,7 @@ flowchart LR
     end
 
     Web <-->|"HTTPS / WebSocket"| Bridge
-    VR <-->|"HTTP / WebSocket"| Bridge
+    VR <-->|"HTTPS / WebSocket"| Bridge
     Web -.->|"登录 / 状态"| Auth
     VR -.->|"登录 / 状态"| Auth
     Bridge <-->|"本地 RakNet UDP (127.0.0.1:19132)"| NC

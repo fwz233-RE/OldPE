@@ -72,10 +72,12 @@
       this.micReady = false;
       this.micStarting = null;
 
-      // Resampler state
+      // Resampler & software AGC state (levels quiet desktop mics to match VR headset mics)
       this.rsPos = 0;
       this.frameAccum = new Float32Array(FRAME_SAMPLES);
       this.frameAccumLen = 0;
+      this.micNormBuf = new Float32Array(FRAME_SAMPLES);
+      this.micAgcGain = 2.0;
 
       // Wasm scratch buffers & encoder
       this.encHandle = 0;
@@ -657,6 +659,30 @@
       this.rsPos = pos - len;
     }
 
+    _normalizeMicFrame(pcm320) {
+      let sumSq = 0;
+      let peak = 0;
+      for (let i = 0; i < FRAME_SAMPLES; i++) {
+        const s = pcm320[i];
+        sumSq += s * s;
+        const a = s < 0 ? -s : s;
+        if (a > peak) peak = a;
+      }
+      const rms = Math.sqrt(sumSq / FRAME_SAMPLES);
+      // Only adapt gain on speech frames so silence/fan noise isn't amplified
+      if (rms > 0.008) {
+        const desired = clamp(0.18 / rms, 1.0, 4.5);
+        const alpha = desired < this.micAgcGain ? 0.35 : 0.08;
+        this.micAgcGain += (desired - this.micAgcGain) * alpha;
+      }
+      const g = this.micAgcGain;
+      const out = this.micNormBuf;
+      for (let i = 0; i < FRAME_SAMPLES; i++) {
+        out[i] = Math.tanh(pcm320[i] * g);
+      }
+      return { buf: out, rms, peak };
+    }
+
     _encodeFrame(pcm320) {
       const M = this.module;
       if (!M || !this.encHandle) return null;
@@ -681,21 +707,20 @@
     }
 
     _onFrame16k(pcm320) {
+      const norm = this._normalizeMicFrame(pcm320);
       if (this.mode === 'ptt') {
         if (!this.pttHolding) return;
         if (this.pttFrames.length >= MAX_PTT_FRAMES) {
           this.endPtt();
           return;
         }
-        const opus = this._encodeFrame(pcm320);
+        const opus = this._encodeFrame(norm.buf);
         if (opus) this.pttFrames.push(opus);
         return;
       }
 
-      let sumSq = 0;
-      for (let i = 0; i < FRAME_SAMPLES; i++) sumSq += pcm320[i] * pcm320[i];
-      const rms = Math.sqrt(sumSq / FRAME_SAMPLES);
-      if (rms > 0.015) {
+      const rms = norm.rms;
+      if (rms > 0.011) {
         if (!this.vadActive) {
           this.vadActive = true;
           this.uttId = (this.uttId + 1) & 0xffff || 1;
@@ -717,7 +742,7 @@
         return;
       }
 
-      const opus = this._encodeFrame(pcm320);
+      const opus = this._encodeFrame(norm.buf);
       if (opus) this._sendAudioPacket(opus, 0, this.uttId);
     }
 
@@ -773,7 +798,8 @@
 
       if (this.frameAccumLen > 0) {
         this.frameAccum.fill(0, this.frameAccumLen);
-        const tail = this._encodeFrame(this.frameAccum);
+        const norm = this._normalizeMicFrame(this.frameAccum);
+        const tail = this._encodeFrame(norm.buf);
         if (tail) this.pttFrames.push(tail);
         this.frameAccumLen = 0;
       }

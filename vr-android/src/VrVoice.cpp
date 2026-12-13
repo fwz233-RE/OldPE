@@ -173,9 +173,10 @@ struct PeerPlayer {
 			if(alGetError() == AL_NO_ERROR && source != 0) {
 				alSourcei(source, AL_LOOPING, AL_FALSE);
 				alSource3f(source, AL_VELOCITY, 0.0f, 0.0f, 0.0f);
-				alSourcef(source, AL_REFERENCE_DISTANCE, 6.0f);
+				alSourcef(source, AL_REFERENCE_DISTANCE, 8.0f);
 				alSourcef(source, AL_MAX_DISTANCE, 32.0f);
-				alSourcef(source, AL_ROLLOFF_FACTOR, 1.0f);
+				alSourcef(source, AL_ROLLOFF_FACTOR, 0.85f);
+				alSourcef(source, AL_MAX_GAIN, 4.0f);
 				freeBufs.clear();
 				for(int i = 0; i < AL_RING_BUFS; ++i) freeBufs.push_back(buffers[i]);
 				alReady = true;
@@ -220,7 +221,7 @@ struct PeerPlayer {
 		}
 	}
 
-	void applySpatial(float lx, float ly, float lz, bool deafened) {
+	void applySpatial(float lx, float ly, float lz, bool deafened, float boostGain) {
 		if(!alReady || !source) return;
 		if(deafened) {
 			alSourcef(source, AL_GAIN, 0.0f);
@@ -233,9 +234,12 @@ struct PeerPlayer {
 		float extraFade = 1.0f;
 		if(dist >= 32.0f) extraFade = 0.0f;
 		else if(dist > 28.0f) extraFade = (32.0f - dist) / 4.0f;
+		// Compensate Android VOICE_COMMUNICATION ducking and OpenAL 3D stereo panning attenuation.
+		float alGain = extraFade * boostGain;
+		if(alGain > 4.0f) alGain = 4.0f;
 		alSourcei(source, AL_SOURCE_RELATIVE, AL_FALSE);
 		alSource3f(source, AL_POSITION, dx, dy, dz);
-		alSourcef(source, AL_GAIN, extraFade);
+		alSourcef(source, AL_GAIN, alGain);
 	}
 
 	void destroy() {
@@ -261,6 +265,7 @@ struct PeerPlayer {
 static std::atomic<int> g_mode{(int)Mode::Live};          // VR defaults to Live!
 static std::atomic<bool> g_micMuted{false};
 static std::atomic<bool> g_deafened{false};
+static std::atomic<int> g_volumePct{250};                  // 100..400% (default 250% to counter Android VOIP ducking)
 static std::atomic<bool> g_suspended{false};
 static std::atomic<bool> g_wantConnected{false};
 static std::atomic<bool> g_wsConnected{false};
@@ -647,23 +652,44 @@ static void handleAudioPacket(const std::vector<uint8_t>& pkt, float lx, float l
 		: 1;
 	if(gap == 0 || gap > 32768) return;
 
+	auto boostPcm = [](int16_t* samples, int count, float gain) {
+		if(gain <= 1.01f) return;
+		// Soft tanh limiter boosts quiet desktop mics cleanly without harsh int16 clipping.
+		for(int i = 0; i < count; ++i) {
+			float x = ((float)samples[i] / 32768.0f) * gain;
+			float y = tanhf(x);
+			int32_t v = (int32_t)lrintf(y * 32767.0f);
+			if(v > 32767) v = 32767;
+			else if(v < -32768) v = -32768;
+			samples[i] = (int16_t)v;
+		}
+	};
+	float volScale = (float)g_volumePct.load() / 100.0f;
+	float pcmBoost = volScale * 1.15f;
+	float alBoost = (volScale >= 2.0f) ? 1.8f : (1.0f + (volScale - 1.0f) * 0.8f);
+	if(alBoost < 1.0f) alBoost = 1.0f;
+
 	int16_t pcm[FRAME_SAMPLES];
 	if(gap > 1 && gap <= 3 && peer.lastUtt == (int)uttId) {
 		for(uint16_t m = 1; m < gap; ++m) {
 			int nPlc = opus_decode(peer.dec, nullptr, 0, pcm, FRAME_SAMPLES, 0);
-			if(nPlc > 0) peer.queuePcm(pcm, nPlc, false);
+			if(nPlc > 0) {
+				boostPcm(pcm, nPlc, pcmBoost);
+				peer.queuePcm(pcm, nPlc, false);
+			}
 		}
 	}
 
 	int nDec = opus_decode(peer.dec, pkt.data() + DOWN_HDR, (opus_int32)payloadLen, pcm, FRAME_SAMPLES, 0);
 	if(nDec > 0) {
+		boostPcm(pcm, nDec, pcmBoost);
 		peer.queuePcm(pcm, nDec, isEos);
 	}
 	peer.lastSeq = (int)seq;
 	peer.lastUtt = (int)uttId;
 	peer.lastRxMs = nowMs();
 	peer.speaking = !isEos;
-	peer.applySpatial(lx, ly, lz, g_deafened.load());
+	peer.applySpatial(lx, ly, lz, g_deafened.load(), alBoost);
 }
 
 // ---- Native MCPE Touch::TButton Voice Settings Screen for VR (3D proximity only) ----
@@ -675,6 +701,7 @@ public:
 	Touch::TButton* modeBtn = nullptr;
 	Touch::TButton* micBtn = nullptr;
 	Touch::TButton* deafenBtn = nullptr;
+	Touch::TButton* volBtn = nullptr;
 
 	explicit VoiceSettingsScreen(bool inWorld_) : Screen(), inWorld(inWorld_) {}
 
@@ -684,6 +711,7 @@ public:
 		safeRemove<Touch::TButton>(modeBtn);
 		safeRemove<Touch::TButton>(micBtn);
 		safeRemove<Touch::TButton>(deafenBtn);
+		safeRemove<Touch::TButton>(volBtn);
 	}
 
 	void refreshLabels() {
@@ -696,6 +724,9 @@ public:
 		if(deafenBtn) {
 			deafenBtn->setMsg(isDeafened() ? "Voice Audio: MUTED" : "Voice Audio: ON");
 		}
+		if(volBtn) {
+			volBtn->setMsg("Voice Volume: " + std::to_string(g_volumePct.load()) + "%");
+		}
 	}
 
 	virtual void init() override {
@@ -704,22 +735,26 @@ public:
 		modeBtn = new Touch::TButton(2, "Mode", 0);
 		micBtn = new Touch::TButton(4, "Mic", 0);
 		deafenBtn = new Touch::TButton(5, "Audio", 0);
+		volBtn = new Touch::TButton(6, "Volume", 0);
 
 		backBtn->init(minecraft);
 		modeBtn->init(minecraft);
 		micBtn->init(minecraft);
 		deafenBtn->init(minecraft);
+		volBtn->init(minecraft);
 
 		buttons.push_back(header);
 		buttons.push_back(backBtn);
 		buttons.push_back(modeBtn);
 		buttons.push_back(micBtn);
 		buttons.push_back(deafenBtn);
+		buttons.push_back(volBtn);
 
 		field_2C.push_back(backBtn);
 		field_2C.push_back(modeBtn);
 		field_2C.push_back(micBtn);
 		field_2C.push_back(deafenBtn);
+		field_2C.push_back(volBtn);
 		refreshLabels();
 	}
 
@@ -735,15 +770,15 @@ public:
 
 		int32_t btnW = (width > 240) ? 196 : (width - 28);
 		if(btnW < 130) btnW = 130;
-		int32_t btnH = 26;
-		int32_t gap = 6;
+		int32_t btnH = 24;
+		int32_t gap = 5;
 		int32_t bx = (width - btnW) / 2;
-		int32_t totalH = btnH * 3 + gap * 2;
-		int32_t startY = 30 + (height - 34 - totalH) / 2;
-		if(startY < 34) startY = 34;
+		int32_t totalH = btnH * 4 + gap * 3;
+		int32_t startY = 28 + (height - 32 - totalH) / 2;
+		if(startY < 30) startY = 30;
 
-		Touch::TButton* rows[3] = {modeBtn, micBtn, deafenBtn};
-		for(int i = 0; i < 3; ++i) {
+		Touch::TButton* rows[4] = {modeBtn, micBtn, deafenBtn, volBtn};
+		for(int i = 0; i < 4; ++i) {
 			rows[i]->posX = bx;
 			rows[i]->posY = startY + (btnH + gap) * i;
 			rows[i]->width = btnW;
@@ -781,6 +816,11 @@ public:
 			refreshLabels();
 		} else if(b == deafenBtn) {
 			setDeafened(!isDeafened());
+			refreshLabels();
+		} else if(b == volBtn) {
+			int cur = g_volumePct.load();
+			int next = (cur < 150) ? 150 : ((cur < 200) ? 200 : ((cur < 250) ? 250 : ((cur < 300) ? 300 : ((cur < 400) ? 400 : 100))));
+			g_volumePct.store(next);
 			refreshLabels();
 		}
 	}
@@ -912,6 +952,9 @@ void tick(Minecraft* mc, bool pttHeld) {
 
 	// Update 3D spatial positions & speaking timeout for all peers
 	bool deaf = g_deafened.load();
+	float volScale = (float)g_volumePct.load() / 100.0f;
+	float alBoost = (volScale >= 2.0f) ? 1.8f : (1.0f + (volScale - 1.0f) * 0.8f);
+	if(alBoost < 1.0f) alBoost = 1.0f;
 	for(auto& kv : g_peers) {
 		PeerPlayer& p = kv.second;
 		p.reclaimBuffers();
@@ -919,7 +962,7 @@ void tick(Minecraft* mc, bool pttHeld) {
 			p.speaking = false;
 		}
 		if(p.alReady && (p.speaking || (now - p.lastRxMs < 700.0))) {
-			p.applySpatial(lx, ly, lz, deaf);
+			p.applySpatial(lx, ly, lz, deaf, alBoost);
 		}
 	}
 }

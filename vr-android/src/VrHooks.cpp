@@ -358,6 +358,39 @@ static void renderLeftHandHud(Minecraft* mc, int eye) {
 			if(it && !it->isNull() && it->itemClass && it->count > 0) {
 				int anim = it->itemClass->field_10 ? it->itemClass->getAnimationFrameFor(mc->player) : 0;
 				ItemRenderer::renderGuiItemNew(mc->texturesPtr, it, anim, sx + 1.5f, barY + 1.0f, 1.0f, 1.0f, 1.0f);
+				if(!mc->player->abilities.instabuild && it->isDamaged()) {
+					int32_t maxDmg = it->getMaxDamage();
+					if(maxDmg > 0) {
+						int32_t dmg = it->getDamageValue();
+						if(dmg < 0) dmg = 0;
+						else if(dmg > maxDmg) dmg = maxDmg;
+						float frac = 1.0f - (float)dmg / (float)maxDmg;
+						if(frac < 0.0f) frac = 0.0f;
+						else if(frac > 1.0f) frac = 1.0f;
+						float bx = sx + 2.5f;
+						float by = barY + 14.5f;
+						float bw = 13.0f;
+						float fillW = std::floor(frac * bw + 0.5f);
+						float gr = frac;
+						float rr = 1.0f - frac;
+						glDisable(GL_TEXTURE_2D);
+						glBegin(GL_QUADS);
+						glColor4f(0.0f, 0.0f, 0.0f, 0.95f);
+						glVertex3f(bx, by, 0.0f); glVertex3f(bx + bw, by, 0.0f);
+						glVertex3f(bx + bw, by + 2.0f, 0.0f); glVertex3f(bx, by + 2.0f, 0.0f);
+						glColor4f(rr * 0.25f, 0.25f, 0.0f, 1.0f);
+						glVertex3f(bx, by, 0.0f); glVertex3f(bx + bw - 1.0f, by, 0.0f);
+						glVertex3f(bx + bw - 1.0f, by + 1.1f, 0.0f); glVertex3f(bx, by + 1.1f, 0.0f);
+						if(fillW > 0.0f) {
+							glColor4f(rr, gr, 0.0f, 1.0f);
+							glVertex3f(bx, by, 0.0f); glVertex3f(bx + fillW, by, 0.0f);
+							glVertex3f(bx + fillW, by + 1.1f, 0.0f); glVertex3f(bx, by + 1.1f, 0.0f);
+						}
+						glEnd();
+						glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+						glEnable(GL_TEXTURE_2D);
+					}
+				}
 				if(!mc->player->abilities.instabuild && it->count > 1) {
 					char cntBuf[16];
 					std::snprintf(cntBuf, sizeof(cntBuf), "%d", it->count);
@@ -565,8 +598,16 @@ static void renderRightHandHud(Minecraft* mc, int eye) {
 	ItemInstance* sel = player->getSelectedItem();
 	if(sel && sel->itemClass && !sel->isNull() && sel->count > 0) {
 		std::string name = sel->getName();
-		if(name.size() > 16) name.resize(16);
-		std::snprintf(posBuf, sizeof(posBuf), "%d,%d,%d  %s", px, py, pz, name.c_str());
+		if(name.size() > 14) name.resize(14);
+		if(!player->abilities.instabuild && sel->isDamageableItem() && sel->getMaxDamage() > 0) {
+			int32_t maxD = sel->getMaxDamage();
+			int32_t rem = maxD - sel->getDamageValue();
+			if(rem < 0) rem = 0;
+			else if(rem > maxD) rem = maxD;
+			std::snprintf(posBuf, sizeof(posBuf), "%d,%d,%d %s %d/%d", px, py, pz, name.c_str(), rem, maxD);
+		} else {
+			std::snprintf(posBuf, sizeof(posBuf), "%d,%d,%d  %s", px, py, pz, name.c_str());
+		}
 	} else {
 		std::snprintf(posBuf, sizeof(posBuf), "XYZ %d %d %d", px, py, pz);
 	}

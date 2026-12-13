@@ -740,7 +740,7 @@ static void renderUi3DScene(Minecraft* mc, const VrRt::FrameState& fs, int eye, 
 				? "VR UI:  [Trigger / A] Click    [Stick] Scroll    [B / Y / Menu] Back    [R-Stick Press] Recenter"
 				: "Press [Trigger] or [A] to wake VR controllers  (or raise hands into view)";
 			std::string bar2 = inWorld
-				? "In-Game:  [Look] Aim  [R-Trig] Mine  [R-Grip] Place  [A] Jump  [B] Sneak  [Y] Bag  [X] Chat  [Menu] Pause  [L-Trig/Grip] Slot"
+				? "In-Game:  [R-Trig] Mine  [R-Grip] Place  [A/R-Stick Up] Jump/Fly  [B/R-Stick Down] Sneak/Descend  [Y] Bag  [X] Chat"
 				: "";
 			float bw1 = (float)mc->font->width(bar1);
 			float bw2 = bar2.empty() ? 0.0f : (float)mc->font->width(bar2);
@@ -884,7 +884,7 @@ static void updateTracking(Minecraft* mc, const VrRt::FrameState& fs) {
 		g_lastPosY = p->posY;
 		g_lastPosZ = p->posZ;
 		g_bodyYaw = p->yaw;
-		mc->gui.showTipMessage("[Look] Aim  [R-Trig] Mine  [R-Grip] Place  [A] Jump  [B] Sneak  [Y] Bag  [X] Chat");
+		mc->gui.showTipMessage("[R-Trig] Mine  [R-Grip] Place  [A/R-Stick] Fly Up/Down  [B] Sneak  [Y] Bag  [X] Chat");
 		VLOG("tracking mapped, worldYaw=%.1f eyeH=%.2f", g_worldYaw * RAD2DEG, g_standingEyeHeight);
 	}
 
@@ -1061,14 +1061,15 @@ static void handleGameplayInput(Minecraft* mc, const VrRt::FrameState& fs) {
 	const VrRt::HandInput& L = fs.hand[0];
 	const VrRt::HandInput& R = fs.hand[1];
 	int kd = mc->options.keyDestroy.keyCode, ku = mc->options.keyUse.keyCode;
+	bool isFlying = (mc->player && mc->player->abilities.flying != 0);
 	bool sneakNow = R.secondary || g_physicalSneak;
-	g_vrRender.sneaking = sneakNow;
+	g_vrRender.sneaking = isFlying ? false : sneakNow;
 
 	if(g_moveInput) {
 		g_moveInput->lx = L.stickX;
 		g_moveInput->ly = L.stickY;
-		g_moveInput->jump = R.primary || R.stickY > 0.75f;
-		g_moveInput->sneak = sneakNow;
+		g_moveInput->jump = R.primary || R.stickY > 0.60f;
+		g_moveInput->sneak = sneakNow || (isFlying && R.stickY < -0.60f);
 	}
 	if(e_rTrigger.pressed()) {
 		VrRt::vibrate(1, 0.25f, 0.03f);

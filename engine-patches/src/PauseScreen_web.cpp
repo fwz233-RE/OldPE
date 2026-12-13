@@ -259,7 +259,11 @@ public:
 			this->updateButton = new Touch::TButton(6, ulbl, 0);
 		}
 #endif
+#ifdef OLDPE_ANDROID
+		this->switchAccountButton = new Touch::TButton(5, "Login / Register Account", 0);
+#else
 		this->switchAccountButton = new Touch::TButton(5, "Switch Account", 0);
+#endif
 
 		this->backButton->init(this->minecraft);
 		this->fpsButton->init(this->minecraft);

@@ -31,6 +31,7 @@ public:
 	int focus = 0; // 0 user, 1 password
 	int tickCount = 0;
 	bool waiting = false;
+	bool registerMode = false;
 	float fieldX = 0, fieldW = 0, userY = 0, passY = 0, fieldH = 16;
 
 	explicit OldPELoginScreen(bool joinAfter_) : Screen(), joinAfter(joinAfter_) {
@@ -128,24 +129,41 @@ public:
 	virtual void render(int32_t mx, int32_t my, float pt) override {
 		this->renderBackground(0);
 		Font* f = this->minecraft->font;
-		std::string title = "OldPE Account";
-		f->drawShadow(title, (float)(this->width - f->width(title)) / 2.0f, 4.0f, 0xFFFFFF55);
+		std::string title = registerMode ? "OldPE Account - Register New" : "OldPE Account - Login / Register";
+		f->drawShadow(title, (float)(this->width - f->width(title)) / 2.0f, 4.0f, registerMode ? 0xFF55FF55u : 0xFFFFFF55u);
 		drawField("Username", user, userY, focus == 0, false);
 		drawField("Password", pass, passY, focus == 1, true);
 		Screen::render(mx, my, pt);
+
+		// Highlight active action button so Login vs Register is unmistakable in VR
+		Touch::TButton* hiBtn = registerMode ? this->registerBtn : this->loginBtn;
+		if(hiBtn) {
+			uint32_t colHi = registerMode ? 0xFF55FF55u : 0xFFFFEE66u;
+			float x0 = (float)hiBtn->posX - 1.0f;
+			float y0 = (float)hiBtn->posY - 1.0f;
+			float x1 = (float)(hiBtn->posX + hiBtn->width) + 1.0f;
+			float y1 = (float)(hiBtn->posY + hiBtn->height) + 1.0f;
+			fillBox(x0, y0, x1, y0 + 1.2f, colHi);
+			fillBox(x0, y1 - 1.2f, x1, y1, colHi);
+			fillBox(x0, y0, x0 + 1.2f, y1, colHi);
+			fillBox(x1 - 1.2f, y0, x1, y1, colHi);
+		}
 
 		float top = (float)this->height * (1.0f - VirtualKeyboard::heightRatio());
 		std::string status;
 		uint32_t col = 0xFFFF7070;
 		OldPEAccount::State st = OldPEAccount::state();
 		if(st == OldPEAccount::State::LoggingIn || st == OldPEAccount::State::Checking) {
-			status = "Connecting to " + OldPENet::server().host + " ...";
+			status = (registerMode ? "Registering on " : "Connecting to ") + OldPENet::server().host + " ...";
 			col = 0xFFCCCCCC;
 		} else if(!OldPEAccount::lastError().empty()) {
 			status = OldPEAccount::lastError();
+		} else if(registerMode) {
+			status = "New account: enter Username + Password, tap Register or Done.";
+			col = 0xFF88FF88;
 		} else {
-			status = "Same account as the OldPE website.";
-			col = 0xFFA0A0A0;
+			status = "Tap [Login] to sign in, or [Register] to create a new account.";
+			col = 0xFFC8D8E8;
 		}
 		f->drawShadow(status, (float)(this->width - f->width(status)) / 2.0f, top - 10.0f, col);
 	}
@@ -157,6 +175,9 @@ public:
 			onLoggedIn();
 		} else if(waiting && OldPEAccount::state() == OldPEAccount::State::LoggedOut) {
 			waiting = false;
+			if(OldPEAccount::lastError().find("Account not found") != std::string::npos) {
+				registerMode = true;
+			}
 		}
 	}
 
@@ -201,9 +222,25 @@ public:
 	}
 
 	virtual void buttonClicked(Button* b) override {
-		if(b == this->loginBtn) submit(false);
-		else if(b == this->registerBtn) submit(true);
-		else if(b == this->backBtn) handleBackEvent(0);
+		if(b == this->loginBtn) {
+			registerMode = false;
+			if(user.empty() && pass.empty()) {
+				OldPEAccount::setError("");
+				focus = 0;
+			} else {
+				submit(false);
+			}
+		} else if(b == this->registerBtn) {
+			registerMode = true;
+			if(user.empty() && pass.empty()) {
+				OldPEAccount::setError("");
+				focus = 0;
+			} else {
+				submit(true);
+			}
+		} else if(b == this->backBtn) {
+			handleBackEvent(0);
+		}
 	}
 
 	virtual void mouseClicked(int32_t x, int32_t y, int32_t btn) override {
@@ -230,7 +267,7 @@ public:
 		}
 		if(key == 13) {
 			if(focus == 0) focus = 1;
-			else submit(false);
+			else submit(registerMode);
 			return;
 		}
 		Screen::keyPressed(key);

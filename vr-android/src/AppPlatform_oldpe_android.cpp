@@ -753,6 +753,19 @@ static void flushWorld() {
 	}
 }
 
+static void disconnectMultiplayerIfOnline(bool goToTitle) {
+	if(g_mc && g_mc->level) {
+		if(g_mc->isOnline() || g_mc->level->isClient) {
+			LOGI("Leaving multiplayer session (VR stop/exit)");
+			g_mc->leaveGame(0, goToTitle ? 1 : 0);
+		} else {
+			flushWorld();
+		}
+	}
+	OldPENet::wsClose();
+	VrVoice::disconnect();
+}
+
 void oldpe_android_frame_begin() {
 	if(!g_mc) return;
 	oldpe_tesselator_begin_frame();
@@ -1136,10 +1149,17 @@ static void handleCmd(android_app* app, int32_t cmd) {
 			jukeboxSetPaused(true);
 			if(g_platform.vrMode) VrGame::onPause();
 			break;
+		case APP_CMD_STOP:
+			g_resumed = false;
+			flushWorld();
+			disconnectMultiplayerIfOnline(true);
+			break;
 		case APP_CMD_SAVE_STATE:
 			flushWorld();
 			break;
 		case APP_CMD_DESTROY:
+			flushWorld();
+			disconnectMultiplayerIfOnline(false);
 			break;
 		default:
 			break;
@@ -1313,6 +1333,7 @@ extern "C" void android_main(android_app* app) {
 	}
 
 	bool quitRequested = false;
+	int64_t vrNotRenderingSinceMs = 0;
 	while(!app->destroyRequested) {
 		bool active = g_platform.vrMode ? VrGame::shouldRender() : (g_surface != EGL_NO_SURFACE && g_resumed);
 		int timeout = active ? 0 : (g_resumed ? 16 : 100);
@@ -1330,19 +1351,28 @@ extern "C" void android_main(android_app* app) {
 				if(!quitRequested) {
 					quitRequested = true;
 					flushWorld();
+					disconnectMultiplayerIfOnline(false);
 					ANativeActivity_finish(app->activity);
 				}
-				continue;
+				break;
 			}
 			if(!VrGame::shouldRender()) {
-				// Keep multiplayer WebSocket/RakNet heartbeat alive while headset is briefly off.
-				if(g_mc && g_mc->rakNetInstance && g_mc->cmutex) {
+				int64_t nowMs = steadyNowMs();
+				if(vrNotRenderingSinceMs == 0) vrNotRenderingSinceMs = nowMs;
+				if(nowMs - vrNotRenderingSinceMs >= 6000) {
+					// User exited VR / left headset off: disconnect cleanly so no ghost stays in the world.
+					if(g_mc && g_mc->level && (g_mc->isOnline() || g_mc->level->isClient)) {
+						disconnectMultiplayerIfOnline(true);
+					}
+				} else if(g_mc && g_mc->rakNetInstance && g_mc->cmutex) {
+					// Brief grace window (<6s) for momentary system overlay / passthrough glance.
 					g_mc->cmutex->lock();
 					g_mc->rakNetInstance->runEvents(g_mc->serverSideNetworkHandler);
 					g_mc->cmutex->unlock();
 				}
 				continue;
 			}
+			vrNotRenderingSinceMs = 0;
 			if(!g_mc) createGame();
 			VrGame::frame(g_mc);
 		} else {
@@ -1358,10 +1388,12 @@ extern "C" void android_main(android_app* app) {
 		if(g_mc && g_mc->wantToQuit() && !quitRequested) {
 			quitRequested = true;
 			flushWorld();
+			disconnectMultiplayerIfOnline(false);
 			ANativeActivity_finish(app->activity);
 		}
 	}
 	flushWorld();
+	disconnectMultiplayerIfOnline(false);
 	VrVoice::shutdown();
 	oldpe_android_jukebox_stop_all();
 	oldpe_sound_set_suspended(true);
