@@ -127,8 +127,18 @@ set(ANDROID_PLATFORM_SRCS
 	"${VR_ROOT}/src/VrGame.cpp"
 	"${VR_ROOT}/src/VrHooks.cpp"
 	"${VR_ROOT}/src/VrUpdater.cpp"
+	"${VR_ROOT}/src/VrVoice.cpp"
 	"${ANDROID_NDK}/sources/android/native_app_glue/android_native_app_glue.c"
 )
+
+# ---- libopus (16kHz VOIP voice codec shared with Web Wasm client) ----
+set(OPUS_BUILD_SHARED_LIBRARY OFF CACHE BOOL "" FORCE)
+set(OPUS_BUILD_TESTING OFF CACHE BOOL "" FORCE)
+set(OPUS_BUILD_PROGRAMS OFF CACHE BOOL "" FORCE)
+set(OPUS_INSTALL_PKG_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
+set(OPUS_INSTALL_CMAKE_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
+add_subdirectory("${VR_ROOT}/../third_party/opus" "${CMAKE_CURRENT_BINARY_DIR}/opus")
+target_compile_options(opus PRIVATE -O3 -Wno-everything)
 
 add_library(oldpe_vr SHARED ${MCPE_SRCS} ${SHARED_PATCH_SRCS} ${ANDROID_PLATFORM_SRCS})
 set_target_properties(oldpe_vr PROPERTIES CXX_STANDARD 14 CXX_STANDARD_REQUIRED ON LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/out")
@@ -205,7 +215,9 @@ target_link_libraries(oldpe_vr PRIVATE
 	oaes_lib
 	raknet_minimal
 	OpenAL
+	opus
 	openxr_loader
+	aaudio
 	z
 	EGL
 	GLESv3

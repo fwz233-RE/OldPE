@@ -61,7 +61,7 @@
 
 ```bash
 # 通过 ADB 安装到 Quest / PICO（也可直接用 SideQuest 或头显自带文件管理器安装）
-adb install -r oldpe-vr-1.4.11.apk
+adb install -r oldpe-vr-1.5.0.apk
 ```
 
 - **支持设备**：
@@ -188,6 +188,7 @@ OldPE/
 - **[MCPE-0.8.1](https://github.com/oldminecraftcommunity/MCPE-0.8.1)** — The Unlicense (Public Domain)
 - **[gl4es](https://github.com/ptitSeb/gl4es)** — MIT License
 - **[OpenAL Soft](https://github.com/kcat/openal-soft)** — GNU LGPL v2.0+
+- **[Opus (libopus)](https://github.com/xiph/opus)** — BSD-3-Clause
 - **[Khronos OpenXR SDK](https://github.com/KhronosGroup/OpenXR-SDK)** — Apache License 2.0
 
 遵循上游 `NostalgiaCore` 的开源协议要求，本仓库整体采用 **[GNU Lesser General Public License v3.0 (LGPL-3.0)](LICENSE)** 协议开源，并将全部上游修改以标准补丁形式完整公开于 [`patches/`](patches/) 目录。详见 [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md)。

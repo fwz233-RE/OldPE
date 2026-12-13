@@ -19,6 +19,7 @@
 
 #include "OldPENet.hpp"
 #include "OldPEAccount.hpp"
+#include "VrVoice.hpp"
 #include "WebOverlayUI.hpp"
 
 #define NLOG(...) __android_log_print(ANDROID_LOG_INFO, "OldPENetInst", __VA_ARGS__)
@@ -66,6 +67,7 @@ void closeGameWs() {
 	g_wsWanted = false;
 	g_wsGameConnected = false;
 	OldPENet::wsClose();
+	VrVoice::disconnect();
 	WebOverlayUI::setNetStats(false, -1, 0, 0);
 }
 
@@ -88,6 +90,7 @@ void pumpWebSocket() {
 					g_connectedPeers.insert(g_serverGuid);
 					g_incomingEvents.push_back({WebNetEventType::ConnectedToHost, g_serverGuid, {}});
 					g_lastPingSentMs = 0.0;
+					VrVoice::connect(OldPEAccount::token());
 					NLOG("bridge connected");
 				} else if(type == "pong") {
 					double t = OldPENet::jsonGetNumber(ev.text, "t", 0.0);

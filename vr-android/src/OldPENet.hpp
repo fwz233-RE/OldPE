@@ -41,6 +41,14 @@ bool wsSendBinary(const uint8_t* data, size_t len);
 bool wsSendText(const std::string& text);
 bool wsPollEvent(WsEvent& out);
 
+// Independent voice WebSocket (/ws/voice?token=...) so voice traffic never stalls MCPE game packets.
+void voiceWsConnect(const std::string& pathAndQuery);
+void voiceWsClose();
+bool voiceWsIsOpen();
+bool voiceWsSendBinary(const uint8_t* data, size_t len);
+bool voiceWsSendText(const std::string& text);
+bool voiceWsPollEvent(WsEvent& out);
+
 std::string urlEncode(const std::string& s);
 // Tiny JSON helpers for flat server replies.
 std::string jsonGetString(const std::string& json, const std::string& key);

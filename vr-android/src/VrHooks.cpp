@@ -1,6 +1,7 @@
 // GameRenderer hooks for OldPE VR: per-eye camera/projection, full 6-part VR body IK (shoulder-to-hand
 // arms with wrist roll, torso, walking/sneaking legs, armor overlays), held item rendering, and aiming laser.
 #include "VrState.hpp"
+#include "VrVoice.hpp"
 #include "../../engine-patches/src/WebOverlayUI.hpp"
 #include <emscripten.h>
 
@@ -570,6 +571,15 @@ static void renderRightHandHud(Minecraft* mc, int eye) {
 		std::snprintf(posBuf, sizeof(posBuf), "XYZ %d %d %d", px, py, pz);
 	}
 	mc->font->drawShadow(posBuf, leftX, infoY + 10.0f, 0xFFE8F0FFu);
+
+	// 4. Live voice chat indicator (active remote speaker or local mic transmitting)
+	{
+		std::string vLine = VrVoice::hudStatusLine();
+		if(!vLine.empty()) {
+			uint32_t vCol = (vLine.compare(0, 6, "Voice:") == 0) ? 0xFF55FF55u : 0xFFFFE675u;
+			mc->font->drawShadow(vLine, leftX, infoY + 20.0f, vCol);
+		}
+	}
 
 	glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
 	glDepthMask(GL_TRUE);

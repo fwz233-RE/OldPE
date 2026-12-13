@@ -447,12 +447,12 @@
       <div id="status">正在加载引擎与材质包…</div>
     </div>
   </div>
-  <div class="mc-footer">MCPE v0.8.1 alpha · OldPE v1.4.12</div>
+  <div class="mc-footer">MCPE v0.8.1 alpha · OldPE v1.5.0</div>
 </div>
 
 <script>
 (async () => {
-  const BUILD_VER = '1.4.12';
+  const BUILD_VER = '1.5.0';
   const DATA_VER = '7';
   const loadScript = (src) => new Promise((resolve, reject) => {
     const s = document.createElement('script');
@@ -875,6 +875,7 @@
     wsConnectedToGame = false;
     stopNetTelemetry();
     if (window.OldPEJukebox) window.OldPEJukebox.stopAll();
+    if (window.OldPEVoice) window.OldPEVoice.disconnect();
     if (ws) {
       wsManualClose = silent;
       try { ws.close(1000, 'client_disconnect'); } catch {}
@@ -922,6 +923,7 @@
             wsConnectedToGame = true;
             Module._oldpe_net_push_connect(wsServerGuidLo, wsServerGuidHi);
             startNetTelemetry(ws);
+            if (window.OldPEVoice) window.OldPEVoice.connect(auth.token);
             refreshServerStatus();
           } else if (msg.type === 'pong') {
             netLastActivityTs = performance.now();
@@ -966,6 +968,7 @@
         if (ws !== activeWs) return;
         activeWs = null;
         stopNetTelemetry();
+        if (window.OldPEVoice) window.OldPEVoice.disconnect();
         if (!wsManualClose && Module) {
           window.OldPEIME.hide();
           if (wsConnectedToGame) {
@@ -1799,6 +1802,7 @@
     const [assetDb] = await Promise.all([
       openAssetCacheDb(),
       loadScript('./oldpe.js?v=' + BUILD_VER),
+      loadScript('./voice.js?v=' + BUILD_VER).catch((e) => console.warn('[OldPEVoice] load failed:', e)),
     ]);
     const dataKey = 'oldpe.data?v=' + DATA_VER;
     const wasmKey = 'oldpe.wasm?v=' + BUILD_VER;
@@ -1851,6 +1855,7 @@
     preloadedDataBuf = null;
     preloadedWasmBuf = null;
     window.OldPE = Module;
+    if (window.OldPEVoice) window.OldPEVoice.init(Module);
     const FS = Module.FS;
 
     try { FS.mkdir('/data'); } catch {}

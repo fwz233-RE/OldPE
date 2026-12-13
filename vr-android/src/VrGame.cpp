@@ -1,6 +1,7 @@
 // OldPE VR game loop: OpenXR head/controller tracking -> MCPE player, stereo world rendering through the
 // GameRenderer hooks, the native MCPE GUI on a floating panel (laser pointer), and Quest controller bindings.
 #include "VrGame.hpp"
+#include "VrVoice.hpp"
 #include "VrRuntime.hpp"
 #include "VrState.hpp"
 #include "PlatformShared.hpp"
@@ -1138,8 +1139,8 @@ static void handleGameplayInput(Minecraft* mc, const VrRt::FrameState& fs) {
 		oldpe_set_next_chat_initial_text("");
 		mc->screenChooser.setScreen(CHAT_SCREEN);
 	}
-	// L-Stick Click drops the currently selected hotbar item in Survival mode.
-	if(e_lStickClick.pressed()) {
+	// L-Stick Click drops the currently selected hotbar item in Survival mode (unless VR Voice is in PTT mode, where L-Stick holds to talk).
+	if(e_lStickClick.pressed() && !VrVoice::isPttMode()) {
 		if(mc->player && mc->player->inventory && !mc->isCreativeMode()) {
 			int slot = mc->player->inventory->selectedSlot;
 			ItemInstance* sel = mc->player->inventory->getItem(slot);
@@ -1329,6 +1330,7 @@ void frame(NinecraftApp* nmc) {
 
 	if(fs.headValid) updateTracking(mc, fs);
 	computeRenderSpace(mc, fs);
+	VrVoice::tick(mc, !uiMode && L.stickClick);
 
 	WebOverlayUI::tickFps();
 	{

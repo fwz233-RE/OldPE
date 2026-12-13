@@ -36,6 +36,7 @@
 #include "VrGame.hpp"
 #include "VrRuntime.hpp"
 #include "VrUpdater.hpp"
+#include "VrVoice.hpp"
 
 #include <android_native_app_glue.h>
 #include <android/asset_manager.h>
@@ -1119,6 +1120,7 @@ static void handleCmd(android_app* app, int32_t cmd) {
 		case APP_CMD_RESUME:
 			g_resumed = true;
 			oldpe_sound_set_suspended(false);
+			VrVoice::setSuspended(false);
 			jukeboxSetPaused(false);
 			if(g_platform.vrMode) VrGame::onResume();
 			break;
@@ -1126,6 +1128,7 @@ static void handleCmd(android_app* app, int32_t cmd) {
 			g_resumed = false;
 			flushWorld();
 			oldpe_sound_set_suspended(true);
+			VrVoice::setSuspended(true);
 			jukeboxSetPaused(true);
 			if(g_platform.vrMode) VrGame::onPause();
 			break;
@@ -1269,6 +1272,7 @@ extern "C" void android_main(android_app* app) {
 #endif
 	VrUpdater::init(app->activity, OLDPE_VR_VERSION, OLDPE_VR_GITHUB_REPO);
 	VrUpdater::checkForUpdates(false);
+	VrVoice::init(app->activity);
 
 	if(!initEGL()) {
 		LOGE("no EGL, exiting");
@@ -1340,6 +1344,7 @@ extern "C" void android_main(android_app* app) {
 			if(g_surface == EGL_NO_SURFACE || !g_resumed) continue;
 			if(!g_mc) createGame();
 			oldpe_android_frame_begin();
+			VrVoice::tick(g_mc, false);
 			g_mc->update();
 			oldpe_android_frame_end();
 			oldpe_android_render_overlays();
@@ -1352,6 +1357,7 @@ extern "C" void android_main(android_app* app) {
 		}
 	}
 	flushWorld();
+	VrVoice::shutdown();
 	oldpe_android_jukebox_stop_all();
 	oldpe_sound_set_suspended(true);
 	if(g_platform.vrMode) VrGame::shutdown();

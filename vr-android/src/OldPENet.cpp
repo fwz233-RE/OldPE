@@ -254,11 +254,13 @@ struct WsState {
 	bool open = false;
 };
 WsState g_ws;
+WsState g_voiceWs;
 
-void pushEvent(uint32_t gen, WsEvent&& ev) {
-	std::lock_guard<std::mutex> lk(g_ws.mutex);
-	if(gen != g_ws.gen) return;
-	g_ws.queue.push_back(std::move(ev));
+void pushEvent(WsState* st, uint32_t gen, WsEvent&& ev) {
+	std::lock_guard<std::mutex> lk(st->mutex);
+	if(gen != st->gen) return;
+	if(st->queue.size() > 512) st->queue.pop_front();
+	st->queue.push_back(std::move(ev));
 }
 
 std::vector<uint8_t> buildMaskedFrame(uint8_t opcode, const uint8_t* data, size_t len) {
@@ -325,7 +327,7 @@ void writerThread(std::shared_ptr<WsConn> conn) {
 	}
 }
 
-void readerThread(uint32_t gen, std::string pathAndQuery) {
+void readerThread(WsState* st, uint32_t gen, std::string pathAndQuery) {
 	ServerAddress s;
 	{
 		std::lock_guard<std::mutex> lk(g_serverMutex);
@@ -333,7 +335,7 @@ void readerThread(uint32_t gen, std::string pathAndQuery) {
 	}
 	int fd = connectTcp(s.host, s.port, 8000);
 	if(fd < 0) {
-		pushEvent(gen, WsEvent{WsEventType::Closed, "connect_failed", {}});
+		pushEvent(st, gen, WsEvent{WsEventType::Closed, "connect_failed", {}});
 		return;
 	}
 	setTimeouts(fd, 10000, 5000);
@@ -362,7 +364,7 @@ void readerThread(uint32_t gen, std::string pathAndQuery) {
 	req += "User-Agent: OldPE-VR/1.0 (Android)\r\n\r\n";
 	if(!sendAll(fd, req.data(), req.size())) {
 		close(fd);
-		pushEvent(gen, WsEvent{WsEventType::Closed, "handshake_send_failed", {}});
+		pushEvent(st, gen, WsEvent{WsEventType::Closed, "handshake_send_failed", {}});
 		return;
 	}
 	std::string resp;
@@ -376,20 +378,20 @@ void readerThread(uint32_t gen, std::string pathAndQuery) {
 	if(resp.find(" 101") == std::string::npos) {
 		NLOG("ws handshake failed: %s", resp.substr(0, 120).c_str());
 		close(fd);
-		pushEvent(gen, WsEvent{WsEventType::Closed, "handshake_failed", {}});
+		pushEvent(st, gen, WsEvent{WsEventType::Closed, "handshake_failed", {}});
 		return;
 	}
-	// Game traffic is continuous; a long receive timeout only guards against dead links.
+	// Long receive timeout guards against dead links while allowing quiet voice intervals (15s ping keeps alive).
 	setTimeouts(fd, 45000, 5000);
 	auto conn = std::make_shared<WsConn>(fd);
 	{
-		std::lock_guard<std::mutex> lk(g_ws.mutex);
-		if(gen != g_ws.gen) {
+		std::lock_guard<std::mutex> lk(st->mutex);
+		if(gen != st->gen) {
 			return;
 		}
-		g_ws.conn = conn;
-		g_ws.open = true;
-		g_ws.queue.push_back(WsEvent{WsEventType::Open, "", {}});
+		st->conn = conn;
+		st->open = true;
+		st->queue.push_back(WsEvent{WsEventType::Open, "", {}});
 	}
 	std::thread(writerThread, conn).detach();
 
@@ -444,11 +446,11 @@ void readerThread(uint32_t gen, std::string pathAndQuery) {
 		}
 		if(!fin) continue;
 		if(msgOpcode == 0x1) {
-			pushEvent(gen, WsEvent{WsEventType::Text, std::string(msg.begin(), msg.end()), {}});
+			pushEvent(st, gen, WsEvent{WsEventType::Text, std::string(msg.begin(), msg.end()), {}});
 		} else {
 			WsEvent ev{WsEventType::Binary, "", {}};
 			ev.data = std::move(msg);
-			pushEvent(gen, std::move(ev));
+			pushEvent(st, gen, std::move(ev));
 		}
 		msg.clear();
 	}
@@ -459,35 +461,23 @@ void readerThread(uint32_t gen, std::string pathAndQuery) {
 	}
 	::shutdown(fd, SHUT_RDWR);
 	{
-		std::lock_guard<std::mutex> lk(g_ws.mutex);
-		if(gen == g_ws.gen) {
-			g_ws.open = false;
-			g_ws.conn.reset();
-			g_ws.queue.push_back(WsEvent{WsEventType::Closed, closeReason, {}});
+		std::lock_guard<std::mutex> lk(st->mutex);
+		if(gen == st->gen) {
+			st->open = false;
+			st->conn.reset();
+			st->queue.push_back(WsEvent{WsEventType::Closed, closeReason, {}});
 		}
 	}
 }
-} // namespace
 
-void wsConnect(const std::string& pathAndQuery) {
-	wsClose();
-	uint32_t gen;
-	{
-		std::lock_guard<std::mutex> lk(g_ws.mutex);
-		gen = ++g_ws.gen;
-		g_ws.queue.clear();
-	}
-	std::thread(readerThread, gen, pathAndQuery).detach();
-}
-
-void wsClose() {
+void wsCloseImpl(WsState& st) {
 	std::shared_ptr<WsConn> conn;
 	{
-		std::lock_guard<std::mutex> lk(g_ws.mutex);
-		++g_ws.gen;
-		conn = std::move(g_ws.conn);
-		g_ws.open = false;
-		g_ws.queue.clear();
+		std::lock_guard<std::mutex> lk(st.mutex);
+		++st.gen;
+		conn = std::move(st.conn);
+		st.open = false;
+		st.queue.clear();
 	}
 	if(conn) {
 		uint8_t code[2] = {0x03, 0xE8};
@@ -502,36 +492,54 @@ void wsClose() {
 	}
 }
 
-bool wsIsOpen() {
-	std::lock_guard<std::mutex> lk(g_ws.mutex);
-	return g_ws.open;
+void wsConnectImpl(WsState& st, const std::string& pathAndQuery) {
+	wsCloseImpl(st);
+	uint32_t gen;
+	{
+		std::lock_guard<std::mutex> lk(st.mutex);
+		gen = ++st.gen;
+		st.queue.clear();
+	}
+	std::thread(readerThread, &st, gen, pathAndQuery).detach();
 }
 
-static bool wsSend(uint8_t opcode, const uint8_t* data, size_t len) {
+bool wsIsOpenImpl(WsState& st) {
+	std::lock_guard<std::mutex> lk(st.mutex);
+	return st.open;
+}
+
+bool wsSendImpl(WsState& st, uint8_t opcode, const uint8_t* data, size_t len) {
 	std::shared_ptr<WsConn> conn;
 	{
-		std::lock_guard<std::mutex> lk(g_ws.mutex);
-		if(!g_ws.open || !g_ws.conn) return false;
-		conn = g_ws.conn;
+		std::lock_guard<std::mutex> lk(st.mutex);
+		if(!st.open || !st.conn) return false;
+		conn = st.conn;
 	}
 	return enqueueFrame(conn, opcode, data, len);
 }
 
-bool wsSendBinary(const uint8_t* data, size_t len) {
-	return wsSend(0x2, data, len);
-}
-
-bool wsSendText(const std::string& text) {
-	return wsSend(0x1, (const uint8_t*)text.data(), text.size());
-}
-
-bool wsPollEvent(WsEvent& out) {
-	std::lock_guard<std::mutex> lk(g_ws.mutex);
-	if(g_ws.queue.empty()) return false;
-	out = std::move(g_ws.queue.front());
-	g_ws.queue.pop_front();
+bool wsPollEventImpl(WsState& st, WsEvent& out) {
+	std::lock_guard<std::mutex> lk(st.mutex);
+	if(st.queue.empty()) return false;
+	out = std::move(st.queue.front());
+	st.queue.pop_front();
 	return true;
 }
+} // namespace
+
+void wsConnect(const std::string& pathAndQuery) { wsConnectImpl(g_ws, pathAndQuery); }
+void wsClose() { wsCloseImpl(g_ws); }
+bool wsIsOpen() { return wsIsOpenImpl(g_ws); }
+bool wsSendBinary(const uint8_t* data, size_t len) { return wsSendImpl(g_ws, 0x2, data, len); }
+bool wsSendText(const std::string& text) { return wsSendImpl(g_ws, 0x1, (const uint8_t*)text.data(), text.size()); }
+bool wsPollEvent(WsEvent& out) { return wsPollEventImpl(g_ws, out); }
+
+void voiceWsConnect(const std::string& pathAndQuery) { wsConnectImpl(g_voiceWs, pathAndQuery); }
+void voiceWsClose() { wsCloseImpl(g_voiceWs); }
+bool voiceWsIsOpen() { return wsIsOpenImpl(g_voiceWs); }
+bool voiceWsSendBinary(const uint8_t* data, size_t len) { return wsSendImpl(g_voiceWs, 0x2, data, len); }
+bool voiceWsSendText(const std::string& text) { return wsSendImpl(g_voiceWs, 0x1, (const uint8_t*)text.data(), text.size()); }
+bool voiceWsPollEvent(WsEvent& out) { return wsPollEventImpl(g_voiceWs, out); }
 
 // ---------------- helpers ----------------
 std::string urlEncode(const std::string& s) {

@@ -6,6 +6,7 @@ web/dist/
 node_modules/
 
 # Third-party unmodified SDKs / prebuilt libs
+third_party/
 vr-android/third_party/
 
 # Extracted game assets, sounds, music & compiled Wasm/APK bundles (copyrighted / build outputs)

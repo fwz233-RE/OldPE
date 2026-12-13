@@ -1129,6 +1129,25 @@ void oldpe_flush_world() {
 }
 
 EMSCRIPTEN_KEEPALIVE
+int oldpe_get_listener_pose(float* out4) {
+	if(!out4 || !g_mc || !g_mc->level || !g_mc->player) return 0;
+	out4[0] = g_mc->player->posX;
+	out4[1] = g_mc->player->posY;
+	out4[2] = g_mc->player->posZ;
+	out4[3] = g_mc->player->yaw;
+	return 1;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int oldpe_is_typing_or_menu() {
+	if(!g_mc || !g_mc->level || !g_mc->player) return 1;
+	if(g_platform.keyboardShown) return 1;
+	if(WebOverlayUI::isMenuOpen()) return 1;
+	if(g_mc->currentScreen != nullptr) return 1;
+	return 0;
+}
+
+EMSCRIPTEN_KEEPALIVE
 void oldpe_set_fullscreen_state(int isFs) {
 	WebOverlayUI::setFullscreenState(isFs != 0);
 }

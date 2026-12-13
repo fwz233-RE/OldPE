@@ -32,6 +32,7 @@
 #include "WebOverlayUI.hpp"
 #ifdef OLDPE_ANDROID
 #include "VrUpdater.hpp"
+#include "VrVoice.hpp"
 #endif
 
 extern bool g_oldpeNetherAtmosphere;
@@ -50,6 +51,7 @@ public:
 	Touch::TButton* fpsButton = nullptr;
 	Touch::TButton* netButton = nullptr;
 	Touch::TButton* fullscreenButton = nullptr;
+	Touch::TButton* voiceButton = nullptr;
 	Touch::TButton* updateButton = nullptr;
 	Touch::TButton* switchAccountButton = nullptr;
 	bool lastFsState = false;
@@ -63,6 +65,7 @@ public:
 		safeRemove<Touch::TButton>(this->fpsButton);
 		safeRemove<Touch::TButton>(this->netButton);
 		safeRemove<Touch::TButton>(this->fullscreenButton);
+		safeRemove<Touch::TButton>(this->voiceButton);
 		safeRemove<Touch::TButton>(this->updateButton);
 		safeRemove<Touch::TButton>(this->switchAccountButton);
 	}
@@ -98,6 +101,10 @@ public:
 		this->fullscreenButton = new Touch::TButton(4, "Fullscreen: OFF", 0);
 #else
 		{
+			std::string vlbl = (VrVoice::mode() == VrVoice::Mode::Live)
+				? (VrVoice::isMicMuted() ? "Voice Chat: Live (Muted)" : "Voice Chat: Live (3D/Global)")
+				: "Voice Chat: Hold L-Stick";
+			this->voiceButton = new Touch::TButton(7, vlbl, 0);
 			std::string ulbl = WebOverlayUI::isUpdateAvailable()
 				? ("Update Available (v" + WebOverlayUI::getLatestVersion() + ")")
 				: ("Check Updates (v" + VrUpdater::currentVersion() + ")");
@@ -110,6 +117,7 @@ public:
 		this->fpsButton->init(this->minecraft);
 		this->netButton->init(this->minecraft);
 		if(this->fullscreenButton) this->fullscreenButton->init(this->minecraft);
+		if(this->voiceButton) this->voiceButton->init(this->minecraft);
 		if(this->updateButton) this->updateButton->init(this->minecraft);
 		this->switchAccountButton->init(this->minecraft);
 
@@ -118,6 +126,7 @@ public:
 		this->buttons.push_back(this->fpsButton);
 		this->buttons.push_back(this->netButton);
 		if(this->fullscreenButton) this->buttons.push_back(this->fullscreenButton);
+		if(this->voiceButton) this->buttons.push_back(this->voiceButton);
 		if(this->updateButton) this->buttons.push_back(this->updateButton);
 		this->buttons.push_back(this->switchAccountButton);
 
@@ -125,6 +134,7 @@ public:
 		this->field_2C.push_back(this->fpsButton);
 		this->field_2C.push_back(this->netButton);
 		if(this->fullscreenButton) this->field_2C.push_back(this->fullscreenButton);
+		if(this->voiceButton) this->field_2C.push_back(this->voiceButton);
 		if(this->updateButton) this->field_2C.push_back(this->updateButton);
 		this->field_2C.push_back(this->switchAccountButton);
 
@@ -143,10 +153,10 @@ public:
 
 		int32_t btnW = (this->width > 240) ? 180 : (this->width - 32);
 		if(btnW < 120) btnW = 120;
-		int32_t btnH = 26;
-		int32_t gap = 6;
+		int32_t btnH = 24;
+		int32_t gap = 5;
 		int32_t bx = (this->width - btnW) / 2;
-		int32_t numBtns = 3 + (this->fullscreenButton ? 1 : 0) + (this->updateButton ? 1 : 0);
+		int32_t numBtns = 3 + (this->fullscreenButton ? 1 : 0) + (this->voiceButton ? 1 : 0) + (this->updateButton ? 1 : 0);
 		int32_t totalH = btnH * numBtns + gap * (numBtns - 1);
 		int32_t startY = 30 + (this->height - 34 - totalH) / 2;
 		if(startY < 34) startY = 34;
@@ -174,6 +184,13 @@ public:
 				(float)this->fullscreenButton->width,
 				(float)this->fullscreenButton->height
 			);
+		}
+
+		if(this->voiceButton) {
+			this->voiceButton->posX = bx;
+			this->voiceButton->posY = startY + (btnH + gap) * row++;
+			this->voiceButton->width = btnW;
+			this->voiceButton->height = btnH;
 		}
 
 		if(this->updateButton) {
@@ -237,6 +254,10 @@ public:
 			// Browser requestFullscreen() is already invoked synchronously on mouseup/touchend via hotspot.
 			// Refresh label here in case fullscreen state changed synchronously.
 			this->refreshLabels();
+		} else if(a2 == this->voiceButton) {
+#ifdef OLDPE_ANDROID
+			this->minecraft->setScreen(VrVoice::createSettingsScreen(this->inWorld));
+#endif
 		} else if(a2 == this->updateButton) {
 #ifdef OLDPE_ANDROID
 			VrUpdater::Snapshot st = VrUpdater::snapshot();
