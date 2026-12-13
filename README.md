@@ -11,6 +11,12 @@
 
 **网页端（PC / 手机浏览器打开即玩）** 与 **独立 VR 端（Meta Quest / PICO 一体机 90 FPS 原生立体渲染）** 共享同一套持久化多人生存服与账号系统，支持跨端同服联机。
 
+<br/>
+
+<a href="https://www.fwz233.com/vrmcpe/">
+  <img src="docs/play-button.svg" alt="立即联机开玩" height="46" />
+</a>
+
 </div>
 
 ---
