@@ -1,20 +1,26 @@
 #pragma once
-// Minimal native HTTP/1.1 + RFC 6455 WebSocket client (plain TCP) used by the OldPE Android/VR
-// client to talk to the same serve.mjs gateway as the web client (/api/* and /ws?token=...).
+// Minimal native HTTP/1.1 + RFC 6455 WebSocket client (plain TCP or Android TLS via OldPENetBridge)
+// used by the OldPE Android/VR client to talk to the same serve.mjs gateway as the web client.
 #include <cstdint>
 #include <string>
 #include <vector>
+
+struct ANativeActivity;
 
 namespace OldPENet {
 
 struct ServerAddress {
 	std::string host;
 	int port = 80;
+	bool tls = false;
 };
 
+// Initializes the JNI TLS bridge (OldPENetBridge). Must be called before HTTPS/WSS requests.
+void init(ANativeActivity* activity);
+
 // Server the APK talks to (same gateway as the website). Can be overridden by a "server.txt" file
-// containing "host[:port]" in the app's internal data directory.
-const ServerAddress& server();
+// containing "[http(s)://]host[:port]" in the app's internal data directory.
+ServerAddress server();
 void setServer(const std::string& hostPort);
 
 struct HttpResponse {

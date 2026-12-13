@@ -565,8 +565,12 @@ void oldpe_android_jukebox_play(int32_t x, int32_t y, int32_t z, const char* slu
 	}
 	OldPENet::ServerAddress srv = OldPENet::server();
 	std::string url;
-	if(srv.port == 443) {
-		url = "https://" + srv.host + "/music/" + std::string(slug) + ".mp3";
+	if(srv.tls) {
+		if(srv.port == 443 || srv.port <= 0) {
+			url = "https://" + srv.host + "/music/" + std::string(slug) + ".mp3";
+		} else {
+			url = "https://" + srv.host + ":" + std::to_string(srv.port) + "/music/" + std::string(slug) + ".mp3";
+		}
 	} else if(srv.port == 80 || srv.port <= 0) {
 		url = "http://" + srv.host + "/music/" + std::string(slug) + ".mp3";
 	} else {
@@ -1261,6 +1265,7 @@ extern "C" void android_main(android_app* app) {
 	LOGI("OldPE starting, data=%s resumed=%d win=%p", g_dataDir.c_str(), (int)g_resumed, (void*)app->window);
 	extractAssets(app, app->activity->assetManager);
 	if(app->destroyRequested) return;
+	OldPENet::init(app->activity);
 	loadServerOverride();
 	OldPEAccount::init(g_dataDir);
 	OldPEAccount::verifySavedToken();

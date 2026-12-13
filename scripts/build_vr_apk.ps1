@@ -4,7 +4,8 @@ param(
     [string]$VersionName = "1.0.0",
     [string]$Abi = "arm64-v8a",   # x86_64 only for emulator testing
     [string]$ServerHost = "",
-    [int]$ServerPort = 80,
+    [int]$ServerPort = 0,
+    [int]$ServerTls = -1,         # -1 = auto (1 if https:// or port 443, else 0)
     [switch]$SkipNative
 )
 $ErrorActionPreference = "Continue"   # native tools write warnings to stderr; failures are checked via $LASTEXITCODE
@@ -45,18 +46,41 @@ $env:PATH = "$jdk\bin;$env:PATH"
 if (-not (Test-Path $androidJar)) { throw "Android SDK missing: run scripts/setup_android_tools.ps1 first" }
 
 # Resolve default server host from parameter, env var, or local gitignored file (vr-android/local_server.txt)
-if (-not $ServerHost) { $ServerHost = $env:OLDPE_SERVER_HOST }
+$rawSrv = $ServerHost
+if (-not $rawSrv) { $rawSrv = $env:OLDPE_SERVER_HOST }
 $localServerFile = Join-Path $src "local_server.txt"
-if (-not $ServerHost -and (Test-Path $localServerFile)) {
+if (-not $rawSrv -and (Test-Path $localServerFile)) {
     $rawSrv = (Get-Content $localServerFile -Raw).Trim()
-    if ($rawSrv -match '^([^:]+):(\d+)$') {
+}
+if ($rawSrv) {
+    $s = $rawSrv.Trim().TrimEnd('/')
+    $hasScheme = $false
+    $schemeTls = $false
+    if ($s -match '^(https|wss)://(.+)$') {
+        $hasScheme = $true
+        $schemeTls = $true
+        $s = $Matches[2]
+    } elseif ($s -match '^(http|ws)://(.+)$') {
+        $hasScheme = $true
+        $schemeTls = $false
+        $s = $Matches[2]
+    }
+    $slashIdx = $s.IndexOf('/')
+    if ($slashIdx -ge 0) { $s = $s.Substring(0, $slashIdx) }
+    if ($s -match '^([^:]+):(\d+)$') {
         $ServerHost = $Matches[1].Trim()
-        $ServerPort = [int]$Matches[2]
-    } elseif ($rawSrv) {
-        $ServerHost = $rawSrv
+        if ($ServerPort -le 0) { $ServerPort = [int]$Matches[2] }
+        if ($ServerTls -lt 0) { $ServerTls = if ($hasScheme) { if ($schemeTls) { 1 } else { 0 } } elseif ($ServerPort -eq 443) { 1 } else { 0 } }
+    } else {
+        $ServerHost = $s.Trim()
+        if ($ServerTls -lt 0) { $ServerTls = if ($hasScheme -and $schemeTls) { 1 } elseif ($ServerPort -eq 443) { 1 } else { 0 } }
+        if ($ServerPort -le 0) { $ServerPort = if ($ServerTls -eq 1) { 443 } else { 80 } }
     }
 }
 if (-not $ServerHost) { $ServerHost = "127.0.0.1" }
+if ($ServerTls -lt 0) { $ServerTls = if ($ServerPort -eq 443) { 1 } else { 0 } }
+if ($ServerPort -le 0) { $ServerPort = if ($ServerTls -eq 1) { 443 } else { 80 } }
+Write-Host ("Default server: {0}://{1}:{2}" -f ($(if ($ServerTls -eq 1) { "https" } else { "http" }), $ServerHost, $ServerPort))
 
 # 1. native library
 if (-not $SkipNative) {
@@ -65,14 +89,16 @@ if (-not $SkipNative) {
         $cacheFile = Join-Path $build "CMakeCache.txt"
         if (-not (Test-Path $cacheFile) -or
             -not (Select-String -Path $cacheFile -SimpleMatch "OLDPE_VR_VERSION:STRING=$VersionName" -Quiet) -or
-            -not (Select-String -Path $cacheFile -SimpleMatch "OLDPE_DEFAULT_SERVER_HOST:STRING=$ServerHost" -Quiet)) {
+            -not (Select-String -Path $cacheFile -SimpleMatch "OLDPE_DEFAULT_SERVER_HOST:STRING=$ServerHost" -Quiet) -or
+            -not (Select-String -Path $cacheFile -SimpleMatch "OLDPE_DEFAULT_SERVER_PORT:STRING=$ServerPort" -Quiet) -or
+            -not (Select-String -Path $cacheFile -SimpleMatch "OLDPE_DEFAULT_SERVER_TLS:STRING=$ServerTls" -Quiet)) {
             $needConfigure = $true
         }
     }
     if ($needConfigure) {
         & $cmake -S $src -B $build -G Ninja "-DCMAKE_MAKE_PROGRAM=$ninja" "-DCMAKE_TOOLCHAIN_FILE=$ndk\build\cmake\android.toolchain.cmake" `
             "-DANDROID_ABI=$Abi" -DANDROID_PLATFORM=android-29 -DANDROID_STL=c++_static -DCMAKE_BUILD_TYPE=Release `
-            "-DOLDPE_VR_VERSION=$VersionName" "-DOLDPE_DEFAULT_SERVER_HOST=$ServerHost" "-DOLDPE_DEFAULT_SERVER_PORT=$ServerPort"
+            "-DOLDPE_VR_VERSION=$VersionName" "-DOLDPE_DEFAULT_SERVER_HOST=$ServerHost" "-DOLDPE_DEFAULT_SERVER_PORT=$ServerPort" "-DOLDPE_DEFAULT_SERVER_TLS=$ServerTls"
         if ($LASTEXITCODE -ne 0) { throw "cmake configure failed" }
     }
     & $ninja -C $build oldpe_vr
