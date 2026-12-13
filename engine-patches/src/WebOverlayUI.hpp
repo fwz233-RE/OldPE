@@ -65,6 +65,10 @@ bool handleEscape();
 // Render read-only FPS/Network HUD (clear of official Chat button) and mobile-only native Pause button.
 void render(NinecraftApp* mc);
 
+// Returns bitmask (bit0=inWorld && levelGenerated && !hideGUI, bit1=touchscreen) and fills out4 with
+// normalized [x, y, w, h] (0..1 of canvas) of the top-right touch mic icon slot between [Pause ||] and [Chat].
+int getVoiceHudState(NinecraftApp* mc, float* out4);
+
 } // namespace WebOverlayUI
 
 // Native MCPE Screen for web-specific settings (Show FPS, Network Info, Fullscreen, Switch Account)

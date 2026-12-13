@@ -102,6 +102,7 @@ struct Layout {
 	float chatTopGui = 2.0f;
 	float chatSizeGui = 18.0f;
 	RectF mobilePause;
+	RectF mobileVoice;
 };
 
 static void ensurePatches(NinecraftApp* mc) {
@@ -136,13 +137,19 @@ static Layout computeLayout(NinecraftApp* mc) {
 	L.chatTopGui = 4.0f * Gui::InvGuiScale;
 	L.chatLeftGui = ((float)mc->width - (chatBtnPx + 4.0f)) * Gui::InvGuiScale;
 
-	// Mobile touchscreens need a dedicated top-right Pause '||' button next to Chat (PC uses Esc)
+	// Mobile touchscreens need a dedicated top-right Pause '||' button next to Chat (PC uses Esc).
+	// On Web touch, reserve a same-sized icon slot right between [Pause ||] and [Chat] for the voice mic button.
 	L.showMobilePause = L.inWorld && mc->useTouchscreen() && !mc->options.hideGUI;
 	if(L.showMobilePause) {
 		float pauseW = L.chatSizeGui;
 		if(pauseW < 16.0f) pauseW = 16.0f;
 		if(pauseW > 22.0f) pauseW = 22.0f;
+#ifndef OLDPE_ANDROID
+		L.mobileVoice = {L.chatLeftGui - pauseW - 3.0f, L.chatTopGui, pauseW, pauseW};
+		L.mobilePause = {L.chatLeftGui - (pauseW + 3.0f) * 2.0f, L.chatTopGui, pauseW, pauseW};
+#else
 		L.mobilePause = {L.chatLeftGui - pauseW - 3.0f, L.chatTopGui, pauseW, pauseW};
+#endif
 	}
 	return L;
 }
@@ -912,6 +919,27 @@ void render(NinecraftApp* mc) {
 	glPopMatrix();
 	glMatrixMode(GL_PROJECTION);
 	glPopMatrix();
+}
+
+int getVoiceHudState(NinecraftApp* mc, float* out4) {
+	if(out4) {
+		out4[0] = 0.0f; out4[1] = 0.0f; out4[2] = 0.0f; out4[3] = 0.0f;
+	}
+	if(!mc || mc->width <= 0 || mc->height <= 0 || Gui::InvGuiScale <= 0.0f) return 0;
+	bool inWorld = (mc->level != nullptr && mc->player != nullptr && mc->levelGenerated != 0
+		&& mc->currentScreen == nullptr && !mc->options.hideGUI);
+	bool isTouch = (mc->useTouchscreen() != 0);
+	int flags = (inWorld ? 1 : 0) | (isTouch ? 2 : 0);
+	if(inWorld && isTouch && out4) {
+		Layout L = computeLayout(mc);
+		if(L.guiW > 0.0f && L.guiH > 0.0f && L.mobileVoice.w > 0.0f) {
+			out4[0] = L.mobileVoice.x / L.guiW;
+			out4[1] = L.mobileVoice.y / L.guiH;
+			out4[2] = L.mobileVoice.w / L.guiW;
+			out4[3] = L.mobileVoice.h / L.guiH;
+		}
+	}
+	return flags;
 }
 
 } // namespace WebOverlayUI

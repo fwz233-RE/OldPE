@@ -1139,6 +1139,11 @@ int oldpe_get_listener_pose(float* out4) {
 }
 
 EMSCRIPTEN_KEEPALIVE
+int oldpe_get_voice_hud_state(float* out4) {
+	return WebOverlayUI::getVoiceHudState(g_mc, out4);
+}
+
+EMSCRIPTEN_KEEPALIVE
 int oldpe_is_typing_or_menu() {
 	if(!g_mc || !g_mc->level || !g_mc->player) return 1;
 	if(g_platform.keyboardShown) return 1;

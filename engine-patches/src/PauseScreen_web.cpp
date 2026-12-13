@@ -33,6 +33,8 @@
 #ifdef OLDPE_ANDROID
 #include "VrUpdater.hpp"
 #include "VrVoice.hpp"
+#else
+#include <emscripten.h>
 #endif
 
 extern bool g_oldpeNetherAtmosphere;
@@ -42,6 +44,150 @@ extern int32_t g_oldpeNetherBossX;
 extern int32_t g_oldpeNetherBossZ;
 
 namespace {
+
+#ifndef OLDPE_ANDROID
+class WebVoiceSettingsScreen : public Screen {
+public:
+	bool inWorld;
+	Touch::THeader* header = nullptr;
+	Touch::TButton* backBtn = nullptr;
+	Touch::TButton* modeBtn = nullptr;
+	Touch::TButton* scopeBtn = nullptr;
+	Touch::TButton* micBtn = nullptr;
+	Touch::TButton* deafenBtn = nullptr;
+
+	explicit WebVoiceSettingsScreen(bool inWorld_) : Screen(), inWorld(inWorld_) {}
+
+	virtual ~WebVoiceSettingsScreen() {
+		safeRemove<Touch::THeader>(header);
+		safeRemove<Touch::TButton>(backBtn);
+		safeRemove<Touch::TButton>(modeBtn);
+		safeRemove<Touch::TButton>(scopeBtn);
+		safeRemove<Touch::TButton>(micBtn);
+		safeRemove<Touch::TButton>(deafenBtn);
+	}
+
+	void refreshLabels() {
+		int isLive = EM_ASM_INT({ return (window.OldPEVoice && window.OldPEVoice.mode === 'live') ? 1 : 0; });
+		int isGlobal = EM_ASM_INT({ return (window.OldPEVoice && window.OldPEVoice.scope === 'global') ? 1 : 0; });
+		int isMicMuted = EM_ASM_INT({ return (window.OldPEVoice && window.OldPEVoice.liveMuted) ? 1 : 0; });
+		int isDeaf = EM_ASM_INT({ return (window.OldPEVoice && window.OldPEVoice.deafened) ? 1 : 0; });
+		if(modeBtn) modeBtn->setMsg(isLive ? "Mode: Live Voice" : "Mode: Hold to Talk");
+		if(scopeBtn) scopeBtn->setMsg(isGlobal ? "Channel: Global Server" : "Channel: 3D Proximity (32m)");
+		if(micBtn) micBtn->setMsg(isMicMuted ? "Live Mic: MUTED" : "Live Mic: ON");
+		if(deafenBtn) deafenBtn->setMsg(isDeaf ? "Voice Audio: MUTED" : "Voice Audio: ON");
+	}
+
+	virtual void init() override {
+		header = new Touch::THeader(0, "Voice Chat Settings");
+		backBtn = new Touch::TButton(1, "Back", 0);
+		modeBtn = new Touch::TButton(2, "Mode", 0);
+		scopeBtn = new Touch::TButton(3, "Channel", 0);
+		micBtn = new Touch::TButton(4, "Mic", 0);
+		deafenBtn = new Touch::TButton(5, "Audio", 0);
+
+		backBtn->init(minecraft);
+		modeBtn->init(minecraft);
+		scopeBtn->init(minecraft);
+		micBtn->init(minecraft);
+		deafenBtn->init(minecraft);
+
+		buttons.push_back(header);
+		buttons.push_back(backBtn);
+		buttons.push_back(modeBtn);
+		buttons.push_back(scopeBtn);
+		buttons.push_back(micBtn);
+		buttons.push_back(deafenBtn);
+
+		field_2C.push_back(backBtn);
+		field_2C.push_back(modeBtn);
+		field_2C.push_back(scopeBtn);
+		field_2C.push_back(micBtn);
+		field_2C.push_back(deafenBtn);
+		refreshLabels();
+	}
+
+	virtual void setupPositions() override {
+		header->posX = 0;
+		header->posY = 0;
+		header->width = width;
+
+		backBtn->width = 44;
+		backBtn->height = 18;
+		backBtn->posX = 4;
+		backBtn->posY = 4;
+
+		int32_t btnW = (width > 240) ? 196 : (width - 28);
+		if(btnW < 130) btnW = 130;
+		int32_t btnH = 26;
+		int32_t gap = 6;
+		int32_t bx = (width - btnW) / 2;
+		int32_t totalH = btnH * 4 + gap * 3;
+		int32_t startY = 30 + (height - 34 - totalH) / 2;
+		if(startY < 34) startY = 34;
+
+		Touch::TButton* rows[4] = {modeBtn, scopeBtn, micBtn, deafenBtn};
+		for(int i = 0; i < 4; ++i) {
+			rows[i]->posX = bx;
+			rows[i]->posY = startY + (btnH + gap) * i;
+			rows[i]->width = btnW;
+			rows[i]->height = btnH;
+		}
+	}
+
+	virtual void render(int32_t a2, int32_t a3, float a4) override {
+		renderBackground(0);
+		Screen::render(a2, a3, a4);
+	}
+
+	virtual bool_t renderGameBehind() override { return inWorld ? 1 : 0; }
+	virtual bool_t isPauseScreen() override { return inWorld ? 1 : 0; }
+
+	void closeScreen() {
+		minecraft->setScreen(oldpe_create_web_settings_screen(inWorld));
+	}
+
+	virtual bool_t handleBackEvent(bool_t a2) override {
+		if(!a2) closeScreen();
+		return 1;
+	}
+
+	virtual void buttonClicked(Button* b) override {
+		if(!b) return;
+		if(b == backBtn) {
+			closeScreen();
+		} else if(b == modeBtn) {
+			EM_ASM({
+				if(window.OldPEVoice) {
+					window.OldPEVoice.setMode(window.OldPEVoice.mode === 'live' ? 'ptt' : 'live');
+				}
+			});
+			refreshLabels();
+		} else if(b == scopeBtn) {
+			EM_ASM({
+				if(window.OldPEVoice) {
+					window.OldPEVoice.setScope(window.OldPEVoice.scope === 'global' ? '3d' : 'global');
+				}
+			});
+			refreshLabels();
+		} else if(b == micBtn) {
+			EM_ASM({
+				if(window.OldPEVoice) {
+					window.OldPEVoice.toggleLiveMute();
+				}
+			});
+			refreshLabels();
+		} else if(b == deafenBtn) {
+			EM_ASM({
+				if(window.OldPEVoice) {
+					window.OldPEVoice.setDeafened(!window.OldPEVoice.deafened);
+				}
+			});
+			refreshLabels();
+		}
+	}
+};
+#endif
 
 class WebSettingsScreen : public Screen {
 public:
@@ -99,6 +245,10 @@ public:
 		this->netButton = new Touch::TButton(3, "Network Info: ON", 0);
 #ifndef OLDPE_ANDROID
 		this->fullscreenButton = new Touch::TButton(4, "Fullscreen: OFF", 0);
+		{
+			int isLive = EM_ASM_INT({ return (window.OldPEVoice && window.OldPEVoice.mode === 'live') ? 1 : 0; });
+			this->voiceButton = new Touch::TButton(7, isLive ? "Voice Chat: Live" : "Voice Chat: Hold to Talk", 0);
+		}
 #else
 		{
 			std::string vlbl = (VrVoice::mode() == VrVoice::Mode::Live)
@@ -257,6 +407,9 @@ public:
 		} else if(a2 == this->voiceButton) {
 #ifdef OLDPE_ANDROID
 			this->minecraft->setScreen(VrVoice::createSettingsScreen(this->inWorld));
+#else
+			WebOverlayUI::clearFullscreenButtonHotspot(this);
+			this->minecraft->setScreen(new WebVoiceSettingsScreen(this->inWorld));
 #endif
 		} else if(a2 == this->updateButton) {
 #ifdef OLDPE_ANDROID

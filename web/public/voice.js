@@ -21,7 +21,7 @@
     class OldPEVoiceCapture extends AudioWorkletProcessor {
       constructor() {
         super();
-        this._buf = new Float32Array(2048);
+        this._buf = new Float32Array(1024);
         this._len = 0;
       }
       process(inputs) {
@@ -29,7 +29,7 @@
         if (!ch || !ch.length) return true;
         for (let i = 0; i < ch.length; i++) {
           this._buf[this._len++] = ch[i];
-          if (this._len >= 512) {
+          if (this._len >= 256) {
             this.port.postMessage(this._buf.slice(0, this._len));
             this._len = 0;
           }
@@ -39,6 +39,26 @@
     }
     registerProcessor('oldpe-voice-capture', OldPEVoiceCapture);
   `;
+
+  // Crisp pixel-art microphone SVG icons (no text)
+  const SVG_MIC = `<svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
+    <rect x="6" y="2" width="4" height="6" fill="currentColor"/>
+    <rect x="4" y="6" width="1" height="3" fill="currentColor"/>
+    <rect x="11" y="6" width="1" height="3" fill="currentColor"/>
+    <rect x="5" y="9" width="6" height="1" fill="currentColor"/>
+    <rect x="7" y="10" width="2" height="3" fill="currentColor"/>
+    <rect x="5" y="13" width="6" height="1" fill="currentColor"/>
+  </svg>`;
+
+  const SVG_MIC_OFF = `<svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
+    <rect x="6" y="2" width="4" height="6" fill="currentColor" opacity="0.55"/>
+    <rect x="4" y="6" width="1" height="3" fill="currentColor" opacity="0.55"/>
+    <rect x="11" y="6" width="1" height="3" fill="currentColor" opacity="0.55"/>
+    <rect x="5" y="9" width="6" height="1" fill="currentColor" opacity="0.55"/>
+    <rect x="7" y="10" width="2" height="3" fill="currentColor" opacity="0.55"/>
+    <rect x="5" y="13" width="6" height="1" fill="currentColor" opacity="0.55"/>
+    <path d="M2 2 L14 14" stroke="#ff5555" stroke-width="2"/>
+  </svg>`;
 
   function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
@@ -59,10 +79,10 @@
       const savedVol = parseFloat(localStorage.getItem(PREF_VOL));
       this.volume = Number.isFinite(savedVol) ? clamp(savedVol, 0, 1.5) : 1.0;
       this.deafened = false;
-      this.liveMuted = false; // in 'live' mode, user can toggle mic mute
+      this.liveMuted = false;
 
       this.cfg = { refDist: 6, maxDist: 28, cullDist: 32 };
-      this.peers = new Map(); // id -> { id, username, scope, muted, dec, panner, gain, nextTime, lastSeq, lastRxMs, x, y, z, lastScope, speaking }
+      this.peers = new Map();
 
       // Audio contexts & mic
       this.playCtx = null;
@@ -75,8 +95,7 @@
       this.micReady = false;
       this.micStarting = null;
 
-      // Resampler state (micCtx.sampleRate -> 16000Hz)
-      this.rsBuf = [];
+      // Resampler state
       this.rsPos = 0;
       this.frameAccum = new Float32Array(FRAME_SAMPLES);
       this.frameAccumLen = 0;
@@ -88,12 +107,14 @@
       this.wasmDecInPtr = 0;
       this.wasmDecOutPtr = 0;
       this.wasmPosePtr = 0;
+      this.wasmHudPtr = 0;
 
       // TX state
       this.seq = 0;
       this.uttId = 1;
+      this.pttPointerDown = false;
+      this.activePointerId = null;
       this.pttHolding = false;
-      this.pttStartMs = 0;
       this.pttFrames = [];
       this.pttSendTimer = null;
       this.pttSending = false;
@@ -101,11 +122,13 @@
       this.vadHangoverFrames = 0;
       this.isSendingLive = false;
 
-      // Listener pose
+      // In-world & HUD state
+      this.inWorld = false;
+      this.isTouch = false;
+      this.lastBtnRectKey = '';
       this.listener = { valid: false, x: 0, y: 64, z: 0, yawDeg: 0 };
       this.rafId = 0;
       this.uiBuilt = false;
-      this.panelOpen = false;
       this.toastTimer = null;
 
       this._bindGlobalKeys();
@@ -125,6 +148,7 @@
       if (!this.wasmDecInPtr) this.wasmDecInPtr = M._malloc(512);
       if (!this.wasmDecOutPtr) this.wasmDecOutPtr = M._malloc(FRAME_SAMPLES * 4);
       if (!this.wasmPosePtr) this.wasmPosePtr = M._malloc(16);
+      if (!this.wasmHudPtr) this.wasmHudPtr = M._malloc(16);
       if (!this.encHandle) {
         this.encHandle = M._oldpe_opus_enc_create(SAMPLE_RATE, 20000);
       }
@@ -136,7 +160,6 @@
       this.token = token;
       this.wantConnected = true;
       if (!this.uiBuilt) this._buildUI();
-      this._showHud(true);
       this._openWs();
       this._startPoseLoop();
       if (this.mode === 'live' && !this.liveMuted) {
@@ -147,12 +170,16 @@
     disconnect() {
       this.wantConnected = false;
       this.connected = false;
+      this.inWorld = false;
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
       clearInterval(this.pingTimer);
       this.pingTimer = null;
       this._cancelPttSend();
+      this.pttPointerDown = false;
+      this.activePointerId = null;
       this.pttHolding = false;
+      this.pttFrames = [];
       this.vadActive = false;
       this.isSendingLive = false;
       if (this.ws) {
@@ -162,8 +189,7 @@
       this._clearPeers();
       this._stopMic();
       this._stopPoseLoop();
-      this.panelOpen = false;
-      this._showHud(false);
+      this._renderUI();
     }
 
     _openWs() {
@@ -239,19 +265,15 @@
         if (Array.isArray(msg.peers)) {
           for (const p of msg.peers) this._addPeer(p.id, p.username, p.scope);
         }
-        this._renderUI();
+        this._renderSpeakers();
       } else if (msg.type === 'peer_join') {
         this._addPeer(msg.id, msg.username, msg.scope);
-        this._renderUI();
       } else if (msg.type === 'peer_leave') {
         this._removePeer(msg.id);
-        this._renderUI();
+        this._renderSpeakers();
       } else if (msg.type === 'peer_state') {
         const p = this.peers.get(msg.id);
-        if (p) {
-          p.scope = msg.scope === 'global' ? 'global' : '3d';
-          this._renderUI();
-        }
+        if (p) p.scope = msg.scope === 'global' ? 'global' : '3d';
       }
     }
 
@@ -320,6 +342,27 @@
         this.playCtx = null;
       }
       return this.playCtx;
+    }
+
+    // Create & unlock capture AudioContext synchronously inside user gesture (critical for mobile Safari/Chrome!)
+    _ensureMicCtxSync() {
+      if (this.micCtx) {
+        if (this.micCtx.state === 'suspended') {
+          this.micCtx.resume().catch(() => {});
+        }
+        return this.micCtx;
+      }
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      try {
+        this.micCtx = new AC();
+        if (this.micCtx.state === 'suspended') {
+          this.micCtx.resume().catch(() => {});
+        }
+      } catch {
+        this.micCtx = null;
+      }
+      return this.micCtx;
     }
 
     _ensurePeerAudio(peer) {
@@ -392,7 +435,6 @@
       const maxD = this.cfg.maxDist;
       const cullD = this.cfg.cullDist;
 
-      // Extra smooth fade 28..32 so culling boundary never pops
       let extraFade = 1.0;
       if (dist >= cullD) extraFade = 0.0;
       else if (dist > maxD) extraFade = clamp((cullD - dist) / Math.max(0.5, cullD - maxD), 0, 1);
@@ -407,7 +449,6 @@
         }
         peer.gain.gain.setTargetAtTime(extraFade, now, 0.025);
       } else {
-        // Fallback manual distance + stereo pan
         let vol = 1.0;
         if (dist >= cullD) vol = 0.0;
         else if (dist > refD) vol = clamp(1.0 - (dist - refD) / Math.max(1, maxD - refD), 0, 1) * extraFade;
@@ -463,21 +504,18 @@
 
       const nowMs = performance.now();
       const gap = (peer.lastUtt === uttId && peer.lastSeq >= 0) ? ((seq - peer.lastSeq) & 0xffff) : 1;
-      if (gap === 0 || gap > 32768) return; // duplicate or very old packet
+      if (gap === 0 || gap > 32768) return;
 
       const M = this.module;
       const ctx = this.playCtx;
-      if (!ctx || ctx.state !== 'running') {
-        if (ctx) ctx.resume().catch(() => {});
-      }
+      if (!ctx) return;
+      if (ctx.state !== 'running') ctx.resume().catch(() => {});
 
-      // Reset jitter buffer if new utterance or silence > 260ms
       const nowAudio = ctx.currentTime;
       if (peer.lastUtt !== uttId || nowMs - peer.lastRxMs > 260 || peer.nextTime < nowAudio - 0.02 || peer.nextTime > nowAudio + 0.45) {
-        peer.nextTime = nowAudio + 0.06; // 60ms jitter cushion
+        peer.nextTime = nowAudio + 0.06;
       }
 
-      // Opus PLC for 1-2 dropped packets
       if (gap > 1 && gap <= 3 && peer.lastUtt === uttId) {
         for (let m = 1; m < gap; m++) {
           const nPlc = M._oldpe_opus_decode_f32(peer.decHandle, 0, 0, this.wasmDecOutPtr, FRAME_SAMPLES);
@@ -485,7 +523,6 @@
         }
       }
 
-      // Decode current Opus packet
       M.HEAPU8.set(u8.subarray(DOWN_HDR), this.wasmDecInPtr);
       const nDec = M._oldpe_opus_decode_f32(peer.decHandle, this.wasmDecInPtr, payloadLen, this.wasmDecOutPtr, FRAME_SAMPLES);
       if (nDec > 0) {
@@ -519,19 +556,23 @@
     // ---- Mic Capture & Opus Encoding ----
     async _ensureMic() {
       if (this.micReady) {
-        if (this.micCtx && this.micCtx.state === 'suspended') {
+        if (this.micCtx && this.micCtx.state !== 'running') {
           await this.micCtx.resume().catch(() => {});
         }
         return true;
       }
       if (this.micStarting) return this.micStarting;
 
+      // Unlock/create both AudioContexts synchronously before awaiting getUserMedia!
+      this._ensurePlayCtx();
+      const ctx = this._ensureMicCtxSync();
+
       this.micStarting = (async () => {
         if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          this._toast('浏览器不支持麦克风（需 HTTPS 环境）');
+          this._toast('需 HTTPS 环境才能使用麦克风');
           return false;
         }
-        if (!this._ensureWasmBuffers()) {
+        if (!ctx || !this._ensureWasmBuffers()) {
           this._toast('语音编码器尚未就绪');
           return false;
         }
@@ -546,14 +587,14 @@
             },
             video: false,
           });
-        } catch (err) {
+        } catch {
           this._toast('未获得麦克风权限');
           return false;
         }
 
-        const AC = window.AudioContext || window.webkitAudioContext;
-        const ctx = new AC();
-        if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
+        if (ctx.state !== 'running') {
+          await ctx.resume().catch(() => {});
+        }
         const source = ctx.createMediaStreamSource(stream);
         const zeroGain = ctx.createGain();
         zeroGain.gain.value = 0;
@@ -581,23 +622,19 @@
         }
         if (!node) {
           stream.getTracks().forEach((t) => t.stop());
-          ctx.close().catch(() => {});
-          this._toast('当前浏览器不支持录音处理');
+          this._toast('当前浏览器不支持录音');
           return false;
         }
 
         source.connect(node);
         node.connect(zeroGain);
         this.micStream = stream;
-        this.micCtx = ctx;
         this.micSource = source;
         this.micNode = node;
         this.micSink = zeroGain;
         this.micReady = true;
-        this.rsBuf = [];
         this.rsPos = 0;
         this.frameAccumLen = 0;
-        this._ensurePlayCtx();
         return true;
       })().finally(() => {
         this.micStarting = null;
@@ -626,10 +663,9 @@
     _onMicChunk(inputFloat32, inRate) {
       if (!this.connected || !this.encHandle) return;
       const shouldCapture = (this.mode === 'ptt' && this.pttHolding)
-        || (this.mode === 'live' && !this.liveMuted);
+        || (this.mode === 'live' && !this.liveMuted && this.inWorld);
       if (!shouldCapture) return;
 
-      // Downsample linear to 16000 Hz into 320-sample frames
       const ratio = inRate / SAMPLE_RATE;
       const len = inputFloat32.length;
       let pos = this.rsPos;
@@ -677,12 +713,10 @@
         if (!this.pttHolding) return;
         if (this.pttFrames.length >= MAX_PTT_FRAMES) {
           this.endPtt();
-          this._toast('单条语音已达 15 秒上限，自动发送');
           return;
         }
         const opus = this._encodeFrame(pcm320);
         if (opus) this.pttFrames.push(opus);
-        this._updatePttLabel();
         return;
       }
 
@@ -716,32 +750,70 @@
       if (opus) this._sendAudioPacket(opus, 0, this.uttId);
     }
 
-    // ---- PTT Hold-to-Record & Release-to-Send ----
-    async startPtt() {
-      if (!this.connected || this.mode !== 'ptt' || this.pttHolding) return;
+    // ---- PTT Hold-to-Record & Release-to-Send (race-free on mobile!) ----
+    startPtt() {
+      if (!this.connected || !this.inWorld || this.mode !== 'ptt') return;
+      this.pttPointerDown = true;
       this._ensurePlayCtx();
+      this._ensureMicCtxSync();
       this._cancelPttSend();
-      const ok = await this._ensureMic();
-      if (!ok || !this.connected || this.mode !== 'ptt') return;
-      this.pttFrames = [];
-      this.frameAccumLen = 0;
-      this.rsPos = 0;
-      this.pttHolding = true;
-      this.pttStartMs = performance.now();
-      this._renderUI();
-    }
 
-    endPtt() {
-      if (!this.pttHolding) return;
-      this.pttHolding = false;
-      const frames = this.pttFrames;
-      this.pttFrames = [];
-      if (frames.length < 3) {
-        // Too short (<60ms), ignore accidental tap
+      if (this.micReady) {
+        if (this.micCtx && this.micCtx.state !== 'running') {
+          this.micCtx.resume().catch(() => {});
+        }
+        this.pttFrames = [];
+        this.frameAccumLen = 0;
+        this.rsPos = 0;
+        this.pttHolding = true;
         this._renderUI();
         return;
       }
-      this._sendPttClip(frames);
+
+      // First press: request mic permission; only enter recording if finger/key is STILL held after grant!
+      const wasReady = this.micReady;
+      this._ensureMic().then((ok) => {
+        if (!ok || !this.connected || !this.inWorld || this.mode !== 'ptt') {
+          this.pttHolding = false;
+          this._renderUI();
+          return;
+        }
+        if (!this.pttPointerDown) {
+          if (!wasReady) this._toast('麦克风已就绪，按住即可说话');
+          this.pttHolding = false;
+          this._renderUI();
+          return;
+        }
+        this.pttFrames = [];
+        this.frameAccumLen = 0;
+        this.rsPos = 0;
+        this.pttHolding = true;
+        this._renderUI();
+      });
+    }
+
+    endPtt() {
+      this.pttPointerDown = false;
+      this.activePointerId = null;
+      if (!this.pttHolding) {
+        this._renderUI();
+        return;
+      }
+      this.pttHolding = false;
+
+      // Flush partial tail frame so short utterances never get dropped
+      if (this.frameAccumLen > 0) {
+        this.frameAccum.fill(0, this.frameAccumLen);
+        const tail = this._encodeFrame(this.frameAccum);
+        if (tail) this.pttFrames.push(tail);
+        this.frameAccumLen = 0;
+      }
+
+      const frames = this.pttFrames;
+      this.pttFrames = [];
+      if (frames.length >= 1) {
+        this._sendPttClip(frames);
+      }
       this._renderUI();
     }
 
@@ -771,7 +843,7 @@
         return true;
       };
 
-      // Prefill 4 frames immediately (80ms) then pace at 18ms per frame so bandwidth stays flat & 3D pos tracks smoothly
+      // Prefill 4 frames immediately then pace at 18ms so 3D pos tracks live & bandwidth stays flat
       for (let i = 0; i < 4; i++) {
         if (!sendOne()) return;
       }
@@ -794,11 +866,11 @@
       }
     }
 
-    // ---- Mode / Scope / Mute Toggles ----
+    // ---- Settings API (invoked from native MCPE Pause -> Web Settings -> Voice Chat) ----
     async setMode(nextMode) {
       if (nextMode !== 'ptt' && nextMode !== 'live') return;
       if (this.mode === nextMode) return;
-      if (this.pttHolding) this.endPtt();
+      if (this.pttHolding || this.pttPointerDown) this.endPtt();
       if (this.vadActive) {
         this.vadActive = false;
         this.isSendingLive = false;
@@ -840,11 +912,14 @@
     }
 
     async toggleLiveMute() {
-      if (this.mode !== 'live') return;
       if (this.liveMuted) {
-        const ok = await this._ensureMic();
-        if (!ok) return;
         this.liveMuted = false;
+        this._renderUI();
+        const ok = await this._ensureMic();
+        if (!ok) {
+          this.liveMuted = true;
+          this._renderUI();
+        }
       } else {
         this.liveMuted = true;
         if (this.vadActive) {
@@ -852,29 +927,57 @@
           this.isSendingLive = false;
           this._sendAudioPacket(null, FLAG_EOS, this.uttId);
         }
+        this._renderUI();
       }
-      this._renderUI();
     }
 
-    togglePeerMute(peerId) {
-      const p = this.peers.get(peerId);
-      if (!p) return;
-      p.muted = !p.muted;
-      this._sendControl({ type: 'mute_peer', id: peerId, muted: p.muted });
-      this._applyPeerSpatial(p);
-      this._renderUI();
-    }
-
-    // ---- 60fps Listener Pose Update ----
+    // ---- 60fps Listener Pose + Exact In-World HUD Sync ----
     _startPoseLoop() {
       if (this.rafId) return;
+      const canvas = document.getElementById('canvas');
       const tick = () => {
         if (!this.wantConnected) {
           this.rafId = 0;
           return;
         }
         const M = this.module;
-        if (M && M._oldpe_get_listener_pose && this.wasmPosePtr) {
+        if (M && M._oldpe_get_voice_hud_state && this.wasmHudPtr) {
+          const flags = M._oldpe_get_voice_hud_state(this.wasmHudPtr);
+          const nowInWorld = (flags & 1) !== 0;
+          const nowTouch = (flags & 2) !== 0;
+          const stateChanged = (nowInWorld !== this.inWorld || nowTouch !== this.isTouch);
+          this.inWorld = nowInWorld;
+          this.isTouch = nowTouch;
+
+          // If leaving world / opening menu while holding PTT, cleanly release!
+          if (!nowInWorld && (this.pttHolding || this.pttPointerDown)) {
+            this.endPtt();
+          }
+
+          if (nowInWorld && nowTouch && canvas && this.elTouchBtn) {
+            const base = this.wasmHudPtr >> 2;
+            const F = M.HEAPF32;
+            const nx = F[base], ny = F[base + 1], nw = F[base + 2], nh = F[base + 3];
+            if (nw > 0 && nh > 0) {
+              const r = canvas.getBoundingClientRect();
+              const x = Math.round(r.left + nx * r.width);
+              const y = Math.round(r.top + ny * r.height);
+              const w = Math.max(24, Math.round(nw * r.width));
+              const h = Math.max(24, Math.round(nh * r.height));
+              const rk = `${x},${y},${w},${h}`;
+              if (rk !== this.lastBtnRectKey) {
+                this.lastBtnRectKey = rk;
+                this.elTouchBtn.style.left = x + 'px';
+                this.elTouchBtn.style.top = y + 'px';
+                this.elTouchBtn.style.width = w + 'px';
+                this.elTouchBtn.style.height = h + 'px';
+              }
+            }
+          }
+          if (stateChanged) this._renderUI();
+        }
+
+        if (this.inWorld && M && M._oldpe_get_listener_pose && this.wasmPosePtr) {
           const valid = M._oldpe_get_listener_pose(this.wasmPosePtr);
           if (valid) {
             const base = this.wasmPosePtr >> 2;
@@ -936,11 +1039,11 @@
       }
     }
 
-    // ---- Keyboard Push-to-Talk (Hold V) ----
+    // ---- Keyboard Push-to-Talk (Hold V; completely silent/empty UI on desktop when idle) ----
     _bindGlobalKeys() {
       window.addEventListener('keydown', (e) => {
         if (e.code !== 'KeyV' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-        if (!this.connected || this.mode !== 'ptt') return;
+        if (!this.connected || !this.inWorld || this.mode !== 'ptt') return;
         const ae = document.activeElement;
         if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) return;
         if (this.module && this.module._oldpe_is_typing_or_menu && this.module._oldpe_is_typing_or_menu()) return;
@@ -951,7 +1054,7 @@
 
       window.addEventListener('keyup', (e) => {
         if (e.code !== 'KeyV') return;
-        if (this.pttHolding) {
+        if (this.pttHolding || this.pttPointerDown) {
           e.preventDefault();
           e.stopPropagation();
           this.endPtt();
@@ -959,199 +1062,122 @@
       }, true);
 
       window.addEventListener('blur', () => {
-        if (this.pttHolding) this.endPtt();
+        if (this.pttHolding || this.pttPointerDown) this.endPtt();
       });
     }
 
-    // ---- MCPE Native Pixel-Art HUD ----
+    // ---- Minimal Native-Aligned Pixel UI (Touch: single icon button between Pause & Chat; Desktop: empty when idle) ----
     _buildUI() {
       this.uiBuilt = true;
       const style = document.createElement('style');
       style.textContent = `
-        #voiceHud {
-          position: fixed; right: 12px; bottom: 72px; z-index: 60;
-          display: none; flex-direction: column; align-items: flex-end; gap: 6px;
-          font-family: "Courier New", "PingFang SC", "Microsoft YaHei", monospace;
-          user-select: none; -webkit-user-select: none; touch-action: none;
-          pointer-events: none;
+        #voiceTouchBtn {
+          position: fixed; z-index: 60; display: none;
+          align-items: center; justify-content: center;
+          padding: 0; margin: 0; box-sizing: border-box;
+          border: 2px solid rgba(0, 0, 0, 0.72);
+          background: rgba(110, 110, 110, 0.78);
+          color: #ffffff;
+          box-shadow: inset 2px 2px 0 rgba(255,255,255,0.28), inset -2px -2px 0 rgba(0,0,0,0.38);
+          user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+          touch-action: none; cursor: pointer; outline: none;
+          -webkit-tap-highlight-color: transparent;
         }
-        #voiceHud.visible { display: flex; }
-        #voiceSpeakers { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+        #voiceTouchBtn.visible { display: flex; }
+        #voiceTouchBtn svg { width: 64%; height: 64%; pointer-events: none; filter: drop-shadow(1px 1px 0 rgba(0,0,0,0.8)); }
+        #voiceTouchBtn.rec {
+          background: rgba(190, 44, 44, 0.92);
+          border-color: #ff6666;
+          box-shadow: 0 0 10px rgba(255, 70, 70, 0.75), inset 2px 2px 0 rgba(255,255,255,0.28);
+        }
+        #voiceTouchBtn.sending {
+          background: rgba(45, 130, 62, 0.9);
+          border-color: #55ff55;
+        }
+        #voiceTouchBtn.live-on {
+          background: rgba(54, 126, 42, 0.85);
+          border-color: #36d64a;
+        }
+        #voiceTouchBtn.live-talking {
+          background: rgba(70, 168, 52, 0.95);
+          border-color: #66ff66;
+          box-shadow: 0 0 10px rgba(85, 255, 85, 0.7);
+        }
+        #voiceTouchBtn.muted {
+          background: rgba(70, 70, 70, 0.72);
+          color: #cccccc;
+        }
+        #voiceOverlayInfo {
+          position: fixed; right: 10px; top: 54px; z-index: 59;
+          display: flex; flex-direction: column; align-items: flex-end; gap: 4px;
+          pointer-events: none; user-select: none; -webkit-user-select: none;
+          font-family: "Courier New", "PingFang SC", "Microsoft YaHei", monospace;
+        }
         .v-badge {
-          background: rgba(20, 20, 20, 0.82); color: #e8ffe8;
-          border: 2px solid #000; box-shadow: inset 1px 1px 0 rgba(255,255,255,0.22);
-          padding: 3px 8px; font-size: 12px; font-weight: 700;
+          background: rgba(18, 18, 18, 0.78); color: #e8ffe8;
+          border: 2px solid #000; padding: 2px 7px; font-size: 11px; font-weight: 700;
           text-shadow: 1px 1px 0 #000; display: flex; align-items: center; gap: 5px;
         }
-        .v-badge .v-dot { width: 7px; height: 7px; background: #55ff55; display: inline-block; box-shadow: 0 0 6px #55ff55; }
-        .v-badge .v-tag { color: #a8d8ff; font-size: 11px; }
+        .v-dot { width: 6px; height: 6px; background: #55ff55; display: inline-block; }
+        .v-dot.rec { background: #ff5555; }
         #voiceToast {
-          background: rgba(28, 22, 22, 0.92); color: #ffdf8e;
-          border: 2px solid #000; padding: 4px 9px; font-size: 12px;
+          background: rgba(24, 20, 20, 0.88); color: #ffdf8e;
+          border: 2px solid #000; padding: 3px 8px; font-size: 11px;
           text-shadow: 1px 1px 0 #000; display: none;
-        }
-        #voiceBar { display: flex; align-items: center; gap: 5px; pointer-events: auto; }
-        .v-btn {
-          border: 2px solid #000; background: #6b6b6b; color: #fff;
-          font-family: inherit; font-size: 12px; font-weight: 700;
-          padding: 7px 10px; cursor: pointer; text-shadow: 1px 1px 0 #1f1f1f;
-          box-shadow: inset 2px 2px 0 rgba(255,255,255,0.3), inset -2px -2px 0 rgba(0,0,0,0.45);
-          line-height: 1.1; white-space: nowrap;
-        }
-        .v-btn:active { box-shadow: inset 2px 2px 0 rgba(0,0,0,0.45); }
-        .v-btn.rec { background: #b83b3b; }
-        .v-btn.live-on { background: #3c8527; }
-        .v-btn.live-talking { background: #4ea832; box-shadow: 0 0 10px rgba(85,255,85,0.6), inset 2px 2px 0 rgba(255,255,255,0.35); }
-        .v-btn.sending { background: #2c6d9c; }
-        .v-btn.off { background: #4a4a4a; color: #bbb; }
-        #voicePanel {
-          pointer-events: auto; display: none; width: 228px;
-          background: rgba(44, 44, 44, 0.96); color: #fff;
-          border: 3px solid #000;
-          box-shadow: inset 2px 2px 0 rgba(255,255,255,0.22), inset -2px -2px 0 rgba(0,0,0,0.5), 0 6px 18px rgba(0,0,0,0.6);
-          padding: 10px; font-size: 12px; text-shadow: 1px 1px 0 #000;
-        }
-        #voicePanel.open { display: block; }
-        .vp-title { font-weight: 700; color: #ffe675; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; }
-        .vp-row { margin-bottom: 8px; }
-        .vp-label { color: #ccc; font-size: 11px; margin-bottom: 4px; }
-        .vp-seg { display: flex; gap: 4px; }
-        .vp-seg button {
-          flex: 1; border: 2px solid #000; background: #5a5a5a; color: #ddd;
-          font-family: inherit; font-size: 11px; font-weight: 700; padding: 5px 4px; cursor: pointer;
-          box-shadow: inset 1px 1px 0 rgba(255,255,255,0.2), inset -1px -1px 0 rgba(0,0,0,0.4);
-        }
-        .vp-seg button.active { background: #3c8527; color: #fff; }
-        .vp-seg button.warn.active { background: #b83b3b; color: #fff; }
-        .vp-vol { width: 100%; accent-color: #55ff55; cursor: pointer; }
-        .vp-peers { max-height: 110px; overflow-y: auto; border-top: 1px solid #222; padding-top: 6px; display: flex; flex-direction: column; gap: 4px; }
-        .vp-peer { display: flex; justify-content: space-between; align-items: center; background: rgba(0,0,0,0.3); padding: 3px 6px; }
-        .vp-peer button { border: 1px solid #000; background: #555; color: #fff; font-size: 10px; padding: 2px 6px; cursor: pointer; }
-        .vp-peer button.muted { background: #9b3030; }
-        @media (max-width: 720px) {
-          #voiceHud { right: 8px; bottom: 88px; }
-          .v-btn { padding: 8px 10px; font-size: 12px; }
         }
       `;
       document.head.appendChild(style);
 
-      const hud = document.createElement('div');
-      hud.id = 'voiceHud';
-      hud.innerHTML = `
-        <div id="voiceSpeakers"></div>
-        <div id="voiceToast"></div>
-        <div id="voicePanel">
-          <div class="vp-title">
-            <span>语音通话设置</span>
-            <span id="vpConnState" style="font-size:10px;color:#8f8;">已连接</span>
-          </div>
-          <div class="vp-row">
-            <div class="vp-label">发言模式（Web 默认按住说话）</div>
-            <div class="vp-seg">
-              <button type="button" id="vpModePtt">按住说话</button>
-              <button type="button" id="vpModeLive">实时通话</button>
-            </div>
-          </div>
-          <div class="vp-row">
-            <div class="vp-label">收发范围</div>
-            <div class="vp-seg">
-              <button type="button" id="vpScope3d">3D 近距离</button>
-              <button type="button" id="vpScopeGlobal">全服频道</button>
-            </div>
-          </div>
-          <div class="vp-row">
-            <div class="vp-label">收听开关</div>
-            <div class="vp-seg">
-              <button type="button" id="vpListenOn">正常收听</button>
-              <button type="button" id="vpListenOff" class="warn">静音全部</button>
-            </div>
-          </div>
-          <div class="vp-row">
-            <div class="vp-label">语音音量：<span id="vpVolPct">100%</span></div>
-            <input type="range" id="vpVolSlider" class="vp-vol" min="0" max="150" value="100" />
-          </div>
-          <div class="vp-label">在线语音玩家（<span id="vpPeerCount">0</span>）</div>
-          <div class="vp-peers" id="vpPeers"></div>
-        </div>
-        <div id="voiceBar">
-          <button type="button" id="voiceMainBtn" class="v-btn">按住说话 [V]</button>
-          <button type="button" id="voiceCfgBtn" class="v-btn" title="语音设置">设置</button>
-        </div>
-      `;
-      document.body.appendChild(hud);
+      const btn = document.createElement('button');
+      btn.id = 'voiceTouchBtn';
+      btn.type = 'button';
+      btn.setAttribute('aria-label', 'Voice');
+      btn.innerHTML = SVG_MIC;
+      document.body.appendChild(btn);
 
-      this.elHud = hud;
-      this.elSpeakers = hud.querySelector('#voiceSpeakers');
-      this.elToast = hud.querySelector('#voiceToast');
-      this.elPanel = hud.querySelector('#voicePanel');
-      this.elMainBtn = hud.querySelector('#voiceMainBtn');
-      this.elCfgBtn = hud.querySelector('#voiceCfgBtn');
-      this.elConnState = hud.querySelector('#vpConnState');
-      this.elModePtt = hud.querySelector('#vpModePtt');
-      this.elModeLive = hud.querySelector('#vpModeLive');
-      this.elScope3d = hud.querySelector('#vpScope3d');
-      this.elScopeGlobal = hud.querySelector('#vpScopeGlobal');
-      this.elListenOn = hud.querySelector('#vpListenOn');
-      this.elListenOff = hud.querySelector('#vpListenOff');
-      this.elVolSlider = hud.querySelector('#vpVolSlider');
-      this.elVolPct = hud.querySelector('#vpVolPct');
-      this.elPeerCount = hud.querySelector('#vpPeerCount');
-      this.elPeers = hud.querySelector('#vpPeers');
+      const info = document.createElement('div');
+      info.id = 'voiceOverlayInfo';
+      info.innerHTML = `<div id="voiceSpeakers"></div><div id="voiceToast"></div>`;
+      document.body.appendChild(info);
 
-      // Block pointer/touch propagation to MCPE canvas
-      const stop = (e) => { e.stopPropagation(); };
-      for (const ev of ['mousedown', 'mouseup', 'mousemove', 'touchstart', 'touchmove', 'touchend', 'pointerdown', 'pointerup', 'click']) {
-        this.elPanel.addEventListener(ev, stop);
-        this.elCfgBtn.addEventListener(ev, stop);
-        this.elMainBtn.addEventListener(ev, stop);
+      this.elTouchBtn = btn;
+      this.elSpeakers = info.querySelector('#voiceSpeakers');
+      this.elToast = info.querySelector('#voiceToast');
+
+      // Block all touch/mouse/context events from reaching MCPE canvas
+      btn.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); });
+      for (const ev of ['mousedown', 'mouseup', 'mousemove', 'touchstart', 'touchmove', 'touchend', 'touchcancel', 'click']) {
+        btn.addEventListener(ev, (e) => {
+          e.stopPropagation();
+          if (ev === 'touchstart' || ev === 'touchmove') e.preventDefault();
+        }, { passive: false });
       }
 
-      // Main mic button: hold for PTT, tap for live mute toggle
-      const onDown = (e) => {
+      btn.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         e.stopPropagation();
+        try { btn.setPointerCapture(e.pointerId); } catch {}
         if (this.mode === 'ptt') {
+          this.activePointerId = e.pointerId;
           this.startPtt();
         } else {
           this.toggleLiveMute();
         }
-      };
-      const onUp = (e) => {
-        e.stopPropagation();
-        if (this.mode === 'ptt' && this.pttHolding) {
+      });
+
+      const releasePointer = (e) => {
+        if (this.mode !== 'ptt') return;
+        if (this.activePointerId !== null && e.pointerId !== undefined && e.pointerId !== this.activePointerId) return;
+        if (this.pttPointerDown || this.pttHolding) {
           this.endPtt();
         }
       };
-      this.elMainBtn.addEventListener('pointerdown', onDown);
-      window.addEventListener('pointerup', onUp);
-      window.addEventListener('pointercancel', onUp);
+      btn.addEventListener('pointerup', releasePointer);
+      btn.addEventListener('pointercancel', releasePointer);
+      btn.addEventListener('lostpointercapture', releasePointer);
+      window.addEventListener('pointerup', releasePointer);
+      window.addEventListener('pointercancel', releasePointer);
 
-      this.elCfgBtn.addEventListener('click', (e) => {
-        e.preventDefault();
-        this.panelOpen = !this.panelOpen;
-        this._renderUI();
-      });
-      this.elModePtt.addEventListener('click', () => this.setMode('ptt'));
-      this.elModeLive.addEventListener('click', () => this.setMode('live'));
-      this.elScope3d.addEventListener('click', () => this.setScope('3d'));
-      this.elScopeGlobal.addEventListener('click', () => this.setScope('global'));
-      this.elListenOn.addEventListener('click', () => this.setDeafened(false));
-      this.elListenOff.addEventListener('click', () => this.setDeafened(true));
-      this.elVolSlider.value = String(Math.round(this.volume * 100));
-      this.elVolPct.textContent = Math.round(this.volume * 100) + '%';
-      this.elVolSlider.addEventListener('input', () => {
-        const pct = parseInt(this.elVolSlider.value, 10) || 0;
-        this.elVolPct.textContent = pct + '%';
-        this.setVolume(pct / 100);
-      });
-
-      this._renderUI();
-    }
-
-    _showHud(visible) {
-      if (!this.elHud) return;
-      this.elHud.classList.toggle('visible', Boolean(visible));
-      if (!visible) this.panelOpen = false;
       this._renderUI();
     }
 
@@ -1162,22 +1188,27 @@
       clearTimeout(this.toastTimer);
       this.toastTimer = setTimeout(() => {
         if (this.elToast) this.elToast.style.display = 'none';
-      }, 3200);
-    }
-
-    _updatePttLabel() {
-      if (!this.elMainBtn || !this.pttHolding) return;
-      const sec = ((performance.now() - this.pttStartMs) / 1000).toFixed(1);
-      this.elMainBtn.textContent = `录音 ${sec}s · 松开发送`;
+      }, 2400);
     }
 
     _renderSpeakers() {
       if (!this.elSpeakers) return;
+      if (!this.inWorld || !this.connected) {
+        this.elSpeakers.innerHTML = '';
+        return;
+      }
       let html = '';
+      // On desktop (no visible mic button), show a tiny active indicator ONLY while transmitting
+      if (!this.isTouch) {
+        if (this.pttHolding) {
+          html += `<div class="v-badge"><span class="v-dot rec"></span><span>MIC</span></div>`;
+        } else if (this.pttSending || this.isSendingLive) {
+          html += `<div class="v-badge"><span class="v-dot"></span><span>MIC</span></div>`;
+        }
+      }
       for (const p of this.peers.values()) {
         if (!p.speaking || p.muted || this.deafened) continue;
-        const tag = p.lastPacketScope === SCOPE_GLOBAL ? '全服' : '3D';
-        html += `<div class="v-badge"><span class="v-dot"></span><span>${this._esc(p.username)}</span><span class="v-tag">[${tag}]</span></div>`;
+        html += `<div class="v-badge"><span class="v-dot"></span><span>${this._esc(p.username)}</span></div>`;
       }
       this.elSpeakers.innerHTML = html;
     }
@@ -1187,65 +1218,21 @@
     }
 
     _renderUI() {
-      if (!this.uiBuilt) return;
-      this.elPanel.classList.toggle('open', this.panelOpen);
-      this.elConnState.textContent = this.connected ? '语音已连接' : '重连中…';
-      this.elConnState.style.color = this.connected ? '#7fff7f' : '#ffcf70';
-
-      const scopeTag = this.scope === 'global' ? '全服' : '3D';
-      this.elMainBtn.className = 'v-btn';
-      if (!this.connected) {
-        this.elMainBtn.classList.add('off');
-        this.elMainBtn.textContent = '语音连接中…';
-      } else if (this.mode === 'ptt') {
-        if (this.pttHolding) {
-          this.elMainBtn.classList.add('rec');
-          this._updatePttLabel();
-        } else if (this.pttSending) {
-          this.elMainBtn.classList.add('sending');
-          this.elMainBtn.textContent = `播放中… [${scopeTag}]`;
+      if (!this.uiBuilt || !this.elTouchBtn) return;
+      const showTouchBtn = this.inWorld && this.isTouch && this.connected;
+      this.elTouchBtn.className = showTouchBtn ? 'visible' : '';
+      if (showTouchBtn) {
+        if (this.mode === 'ptt') {
+          this.elTouchBtn.innerHTML = SVG_MIC;
+          if (this.pttHolding) this.elTouchBtn.classList.add('rec');
+          else if (this.pttSending) this.elTouchBtn.classList.add('sending');
         } else {
-          this.elMainBtn.textContent = `按住说话 [V] · ${scopeTag}`;
-        }
-      } else {
-        if (this.liveMuted) {
-          this.elMainBtn.classList.add('off');
-          this.elMainBtn.textContent = `实时麦 · 静音`;
-        } else if (this.isSendingLive) {
-          this.elMainBtn.classList.add('live-talking');
-          this.elMainBtn.textContent = `正在说话 · ${scopeTag}`;
-        } else {
-          this.elMainBtn.classList.add('live-on');
-          this.elMainBtn.textContent = `实时通话 · ${scopeTag}`;
-        }
-      }
-
-      this.elModePtt.classList.toggle('active', this.mode === 'ptt');
-      this.elModeLive.classList.toggle('active', this.mode === 'live');
-      this.elScope3d.classList.toggle('active', this.scope === '3d');
-      this.elScopeGlobal.classList.toggle('active', this.scope === 'global');
-      this.elListenOn.classList.toggle('active', !this.deafened);
-      this.elListenOff.classList.toggle('active', this.deafened);
-
-      this.elPeerCount.textContent = String(this.peers.size);
-      if (this.panelOpen) {
-        if (this.peers.size === 0) {
-          this.elPeers.innerHTML = '<div style="color:#999;font-size:11px;">暂无其他在线语音玩家</div>';
-        } else {
-          this.elPeers.innerHTML = '';
-          for (const p of this.peers.values()) {
-            const row = document.createElement('div');
-            row.className = 'vp-peer';
-            const name = document.createElement('span');
-            name.textContent = `${p.username} (${p.scope === 'global' ? '全服' : '3D'})`;
-            const btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = p.muted ? 'muted' : '';
-            btn.textContent = p.muted ? '已屏蔽' : '屏蔽';
-            btn.addEventListener('click', () => this.togglePeerMute(p.id));
-            row.appendChild(name);
-            row.appendChild(btn);
-            this.elPeers.appendChild(row);
+          if (this.liveMuted) {
+            this.elTouchBtn.innerHTML = SVG_MIC_OFF;
+            this.elTouchBtn.classList.add('muted');
+          } else {
+            this.elTouchBtn.innerHTML = SVG_MIC;
+            this.elTouchBtn.classList.add(this.isSendingLive ? 'live-talking' : 'live-on');
           }
         }
       }
