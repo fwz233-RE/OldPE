@@ -102,6 +102,8 @@ struct Edge {
 Edge e_rTrigger, e_lTrigger, e_rGrip, e_lGrip, e_a, e_b, e_x, e_y, e_menu, e_lStickClick, e_rStickClick;
 double g_nextUseRepeat = 0.0;
 double g_nextUiScroll = 0.0;
+double g_xHoldStart = 0.0;
+bool g_xPttHolding = false;
 
 // UI panel
 VrRt::UiPlacement g_ui;
@@ -1133,14 +1135,36 @@ static void handleGameplayInput(Minecraft* mc, const VrRt::FrameState& fs) {
 		releaseGameKeys(mc);
 		mc->screenChooser.setScreen(ScreenId::INVENTORY_SCREEN);
 	}
-	// X opens Chat (with virtual keyboard + laser pointer).
-	if(e_x.pressed()) {
-		releaseGameKeys(mc);
-		oldpe_set_next_chat_initial_text("");
-		mc->screenChooser.setScreen(CHAT_SCREEN);
+	// X opens Chat on short tap; when VR Voice is in PTT mode, holding X >= 0.25s triggers push-to-talk
+	// so every original controller button (including L-Stick item drop) stays 100% functional!
+	if(!VrVoice::isPttMode()) {
+		g_xPttHolding = false;
+		if(e_x.pressed()) {
+			releaseGameKeys(mc);
+			oldpe_set_next_chat_initial_text("");
+			mc->screenChooser.setScreen(CHAT_SCREEN);
+		}
+	} else {
+		if(e_x.pressed()) {
+			g_xHoldStart = nowS();
+			g_xPttHolding = false;
+		} else if(e_x.cur) {
+			if(!g_xPttHolding && g_xHoldStart > 0.0 && (nowS() - g_xHoldStart) >= 0.25) {
+				g_xPttHolding = true;
+				VrRt::vibrate(0, 0.22f, 0.03f);
+			}
+		} else if(e_x.released()) {
+			if(!g_xPttHolding) {
+				releaseGameKeys(mc);
+				oldpe_set_next_chat_initial_text("");
+				mc->screenChooser.setScreen(CHAT_SCREEN);
+			}
+			g_xPttHolding = false;
+			g_xHoldStart = 0.0;
+		}
 	}
-	// L-Stick Click drops the currently selected hotbar item in Survival mode (unless VR Voice is in PTT mode, where L-Stick holds to talk).
-	if(e_lStickClick.pressed() && !VrVoice::isPttMode()) {
+	// L-Stick Click always drops the currently selected hotbar item in Survival mode.
+	if(e_lStickClick.pressed()) {
 		if(mc->player && mc->player->inventory && !mc->isCreativeMode()) {
 			int slot = mc->player->inventory->selectedSlot;
 			ItemInstance* sel = mc->player->inventory->getItem(slot);
@@ -1330,7 +1354,11 @@ void frame(NinecraftApp* nmc) {
 
 	if(fs.headValid) updateTracking(mc, fs);
 	computeRenderSpace(mc, fs);
-	VrVoice::tick(mc, !uiMode && L.stickClick);
+	if(uiMode) {
+		g_xPttHolding = false;
+		g_xHoldStart = 0.0;
+	}
+	VrVoice::tick(mc, !uiMode && g_xPttHolding);
 
 	WebOverlayUI::tickFps();
 	{

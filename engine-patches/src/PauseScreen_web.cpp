@@ -42,6 +42,7 @@ extern bool g_oldpeNetherHasBoss;
 extern bool g_oldpeNetherBossDefeated;
 extern int32_t g_oldpeNetherBossX;
 extern int32_t g_oldpeNetherBossZ;
+extern float oldpe_consume_wheel_y();
 
 namespace {
 
@@ -52,7 +53,6 @@ public:
 	Touch::THeader* header = nullptr;
 	Touch::TButton* backBtn = nullptr;
 	Touch::TButton* modeBtn = nullptr;
-	Touch::TButton* scopeBtn = nullptr;
 	Touch::TButton* micBtn = nullptr;
 	Touch::TButton* deafenBtn = nullptr;
 
@@ -62,18 +62,15 @@ public:
 		safeRemove<Touch::THeader>(header);
 		safeRemove<Touch::TButton>(backBtn);
 		safeRemove<Touch::TButton>(modeBtn);
-		safeRemove<Touch::TButton>(scopeBtn);
 		safeRemove<Touch::TButton>(micBtn);
 		safeRemove<Touch::TButton>(deafenBtn);
 	}
 
 	void refreshLabels() {
 		int isLive = EM_ASM_INT({ return (window.OldPEVoice && window.OldPEVoice.mode === 'live') ? 1 : 0; });
-		int isGlobal = EM_ASM_INT({ return (window.OldPEVoice && window.OldPEVoice.scope === 'global') ? 1 : 0; });
 		int isMicMuted = EM_ASM_INT({ return (window.OldPEVoice && window.OldPEVoice.liveMuted) ? 1 : 0; });
 		int isDeaf = EM_ASM_INT({ return (window.OldPEVoice && window.OldPEVoice.deafened) ? 1 : 0; });
 		if(modeBtn) modeBtn->setMsg(isLive ? "Mode: Live Voice" : "Mode: Hold to Talk");
-		if(scopeBtn) scopeBtn->setMsg(isGlobal ? "Channel: Global Server" : "Channel: 3D Proximity (32m)");
 		if(micBtn) micBtn->setMsg(isMicMuted ? "Live Mic: MUTED" : "Live Mic: ON");
 		if(deafenBtn) deafenBtn->setMsg(isDeaf ? "Voice Audio: MUTED" : "Voice Audio: ON");
 	}
@@ -82,26 +79,22 @@ public:
 		header = new Touch::THeader(0, "Voice Chat Settings");
 		backBtn = new Touch::TButton(1, "Back", 0);
 		modeBtn = new Touch::TButton(2, "Mode", 0);
-		scopeBtn = new Touch::TButton(3, "Channel", 0);
 		micBtn = new Touch::TButton(4, "Mic", 0);
 		deafenBtn = new Touch::TButton(5, "Audio", 0);
 
 		backBtn->init(minecraft);
 		modeBtn->init(minecraft);
-		scopeBtn->init(minecraft);
 		micBtn->init(minecraft);
 		deafenBtn->init(minecraft);
 
 		buttons.push_back(header);
 		buttons.push_back(backBtn);
 		buttons.push_back(modeBtn);
-		buttons.push_back(scopeBtn);
 		buttons.push_back(micBtn);
 		buttons.push_back(deafenBtn);
 
 		field_2C.push_back(backBtn);
 		field_2C.push_back(modeBtn);
-		field_2C.push_back(scopeBtn);
 		field_2C.push_back(micBtn);
 		field_2C.push_back(deafenBtn);
 		refreshLabels();
@@ -122,12 +115,12 @@ public:
 		int32_t btnH = 26;
 		int32_t gap = 6;
 		int32_t bx = (width - btnW) / 2;
-		int32_t totalH = btnH * 4 + gap * 3;
+		int32_t totalH = btnH * 3 + gap * 2;
 		int32_t startY = 30 + (height - 34 - totalH) / 2;
 		if(startY < 34) startY = 34;
 
-		Touch::TButton* rows[4] = {modeBtn, scopeBtn, micBtn, deafenBtn};
-		for(int i = 0; i < 4; ++i) {
+		Touch::TButton* rows[3] = {modeBtn, micBtn, deafenBtn};
+		for(int i = 0; i < 3; ++i) {
 			rows[i]->posX = bx;
 			rows[i]->posY = startY + (btnH + gap) * i;
 			rows[i]->width = btnW;
@@ -163,13 +156,6 @@ public:
 				}
 			});
 			refreshLabels();
-		} else if(b == scopeBtn) {
-			EM_ASM({
-				if(window.OldPEVoice) {
-					window.OldPEVoice.setScope(window.OldPEVoice.scope === 'global' ? '3d' : 'global');
-				}
-			});
-			refreshLabels();
 		} else if(b == micBtn) {
 			EM_ASM({
 				if(window.OldPEVoice) {
@@ -201,6 +187,18 @@ public:
 	Touch::TButton* updateButton = nullptr;
 	Touch::TButton* switchAccountButton = nullptr;
 	bool lastFsState = false;
+	std::vector<Touch::TButton*> scrollItems;
+	float scrollY = 0.0f;
+	float maxScroll = 0.0f;
+	int32_t contentTopY = 30;
+	int32_t baseStartY = 34;
+	int32_t rowPitch = 32;
+	int32_t btnW = 180;
+	int32_t btnH = 26;
+	bool dragging = false;
+	bool dragMoved = false;
+	int32_t dragStartY = 0;
+	float dragStartScroll = 0.0f;
 
 	explicit WebSettingsScreen(bool inWorld_) : Screen(), inWorld(inWorld_) {}
 
@@ -252,8 +250,8 @@ public:
 #else
 		{
 			std::string vlbl = (VrVoice::mode() == VrVoice::Mode::Live)
-				? (VrVoice::isMicMuted() ? "Voice Chat: Live (Muted)" : "Voice Chat: Live (3D/Global)")
-				: "Voice Chat: Hold L-Stick";
+				? (VrVoice::isMicMuted() ? "Voice Chat: Live (Muted)" : "Voice Chat: Live")
+				: "Voice Chat: Hold X";
 			this->voiceButton = new Touch::TButton(7, vlbl, 0);
 			std::string ulbl = WebOverlayUI::isUpdateAvailable()
 				? ("Update Available (v" + WebOverlayUI::getLatestVersion() + ")")
@@ -291,6 +289,37 @@ public:
 		this->refreshLabels();
 	}
 
+	void applyScrollLayout() {
+		if(this->scrollY < 0.0f) this->scrollY = 0.0f;
+		if(this->scrollY > this->maxScroll) this->scrollY = this->maxScroll;
+		int32_t bx = (this->width - this->btnW) / 2;
+		int32_t sy = (int32_t)std::round(this->scrollY);
+		for(size_t i = 0; i < this->scrollItems.size(); ++i) {
+			Touch::TButton* b = this->scrollItems[i];
+			b->posX = bx;
+			b->posY = this->baseStartY + this->rowPitch * (int32_t)i - sy;
+			b->width = this->btnW;
+			b->height = this->btnH;
+		}
+		if(this->fullscreenButton) {
+			bool vis = (this->fullscreenButton->posY + this->fullscreenButton->height > this->contentTopY
+				&& this->fullscreenButton->posY < this->height);
+			if(vis) {
+				float topY = (float)std::max(this->fullscreenButton->posY, this->contentTopY);
+				float botY = (float)std::min(this->fullscreenButton->posY + this->fullscreenButton->height, this->height);
+				WebOverlayUI::setFullscreenButtonHotspot(
+					this,
+					(float)this->fullscreenButton->posX,
+					topY,
+					(float)this->fullscreenButton->width,
+					botY - topY
+				);
+			} else {
+				WebOverlayUI::clearFullscreenButtonHotspot(this);
+			}
+		}
+	}
+
 	virtual void setupPositions() override {
 		this->header->posX = 0;
 		this->header->posY = 0;
@@ -301,59 +330,33 @@ public:
 		this->backButton->posX = 4;
 		this->backButton->posY = 4;
 
-		int32_t btnW = (this->width > 240) ? 180 : (this->width - 32);
-		if(btnW < 120) btnW = 120;
-		int32_t btnH = 24;
-		int32_t gap = 5;
-		int32_t bx = (this->width - btnW) / 2;
-		int32_t numBtns = 3 + (this->fullscreenButton ? 1 : 0) + (this->voiceButton ? 1 : 0) + (this->updateButton ? 1 : 0);
-		int32_t totalH = btnH * numBtns + gap * (numBtns - 1);
-		int32_t startY = 30 + (this->height - 34 - totalH) / 2;
-		if(startY < 34) startY = 34;
+		this->scrollItems.clear();
+		this->scrollItems.push_back(this->fpsButton);
+		this->scrollItems.push_back(this->netButton);
+		if(this->fullscreenButton) this->scrollItems.push_back(this->fullscreenButton);
+		if(this->voiceButton) this->scrollItems.push_back(this->voiceButton);
+		if(this->updateButton) this->scrollItems.push_back(this->updateButton);
+		this->scrollItems.push_back(this->switchAccountButton);
 
-		int32_t row = 0;
-		this->fpsButton->posX = bx;
-		this->fpsButton->posY = startY + (btnH + gap) * row++;
-		this->fpsButton->width = btnW;
-		this->fpsButton->height = btnH;
-
-		this->netButton->posX = bx;
-		this->netButton->posY = startY + (btnH + gap) * row++;
-		this->netButton->width = btnW;
-		this->netButton->height = btnH;
-
-		if(this->fullscreenButton) {
-			this->fullscreenButton->posX = bx;
-			this->fullscreenButton->posY = startY + (btnH + gap) * row++;
-			this->fullscreenButton->width = btnW;
-			this->fullscreenButton->height = btnH;
-			WebOverlayUI::setFullscreenButtonHotspot(
-				this,
-				(float)this->fullscreenButton->posX,
-				(float)this->fullscreenButton->posY,
-				(float)this->fullscreenButton->width,
-				(float)this->fullscreenButton->height
-			);
+		this->btnW = (this->width > 240) ? 186 : (this->width - 36);
+		if(this->btnW < 120) this->btnW = 120;
+		this->btnH = 26;
+		int32_t gap = 6;
+		this->rowPitch = this->btnH + gap;
+		this->contentTopY = 28;
+		int32_t padTop = 8;
+		int32_t padBot = 10;
+		int32_t numBtns = (int32_t)this->scrollItems.size();
+		int32_t contentH = (numBtns > 0) ? (this->btnH * numBtns + gap * (numBtns - 1)) : 0;
+		int32_t viewH = this->height - this->contentTopY;
+		if(contentH + padTop + padBot <= viewH) {
+			this->maxScroll = 0.0f;
+			this->baseStartY = this->contentTopY + (viewH - contentH) / 2;
+		} else {
+			this->baseStartY = this->contentTopY + padTop;
+			this->maxScroll = (float)(contentH + padTop + padBot - viewH);
 		}
-
-		if(this->voiceButton) {
-			this->voiceButton->posX = bx;
-			this->voiceButton->posY = startY + (btnH + gap) * row++;
-			this->voiceButton->width = btnW;
-			this->voiceButton->height = btnH;
-		}
-
-		if(this->updateButton) {
-			this->updateButton->posX = bx;
-			this->updateButton->posY = startY + (btnH + gap) * row++;
-			this->updateButton->width = btnW;
-			this->updateButton->height = btnH;
-		}
-
-		this->switchAccountButton->posX = bx;
-		this->switchAccountButton->posY = startY + (btnH + gap) * row++;
-		this->switchAccountButton->width = btnW;
-		this->switchAccountButton->height = btnH;
+		this->applyScrollLayout();
 	}
 
 	virtual void tick() override {
@@ -362,9 +365,103 @@ public:
 		}
 	}
 
-	virtual void render(int32_t a2, int32_t a3, float a4) override {
+	virtual void mouseClicked(int32_t x, int32_t y, int32_t btn) override {
+		if(btn == 1 && y >= this->contentTopY && this->maxScroll > 0.0f) {
+			this->dragging = true;
+			this->dragMoved = false;
+			this->dragStartY = y;
+			this->dragStartScroll = this->scrollY;
+		}
+		// Don't click scrolled buttons that are hidden underneath the header bar
+		if(y < this->contentTopY) {
+			if(this->backButton && this->backButton->clicked(this->minecraft, x, y)) {
+				this->lastPressedButton = this->backButton;
+			}
+			return;
+		}
+		Screen::mouseClicked(x, y, btn);
+	}
+
+	virtual void mouseReleased(int32_t x, int32_t y, int32_t btn) override {
+		if(this->dragging) {
+			bool wasDrag = this->dragMoved;
+			this->dragging = false;
+			this->dragMoved = false;
+			if(wasDrag) {
+				this->lastPressedButton = nullptr;
+				return;
+			}
+		}
+		if(y < this->contentTopY && this->lastPressedButton != this->backButton) {
+			this->lastPressedButton = nullptr;
+			return;
+		}
+		Screen::mouseReleased(x, y, btn);
+	}
+
+	virtual void render(int32_t mx, int32_t my, float pt) override {
+		if(this->maxScroll > 0.0f) {
+			float wy = oldpe_consume_wheel_y();
+			if(wy != 0.0f) {
+				this->scrollY += wy * 0.25f;
+				this->applyScrollLayout();
+			}
+			if(this->dragging) {
+				int32_t dy = my - this->dragStartY;
+				if(std::abs(dy) >= 6) {
+					this->dragMoved = true;
+					this->lastPressedButton = nullptr;
+				}
+				if(this->dragMoved) {
+					this->scrollY = this->dragStartScroll - (float)dy;
+					this->applyScrollLayout();
+				}
+			}
+		} else {
+			oldpe_consume_wheel_y();
+		}
+
 		this->renderBackground(0);
-		Screen::render(a2, a3, a4);
+
+		// Clip scrollable settings buttons cleanly beneath the header bar
+		int32_t scY = 0;
+		int32_t scH = this->minecraft ? this->minecraft->height : 0;
+		if(this->minecraft && this->height > 0 && scH > 0) {
+			float scaleY = (float)this->minecraft->height / (float)this->height;
+			int32_t topPx = (int32_t)std::floor((float)this->contentTopY * scaleY);
+			scY = 0;
+			scH = this->minecraft->height - topPx;
+			if(scH < 0) scH = 0;
+			glEnable(GL_SCISSOR_TEST);
+			glScissor(0, scY, this->minecraft->width, scH);
+		}
+		for(size_t i = 0; i < this->scrollItems.size(); ++i) {
+			Touch::TButton* b = this->scrollItems[i];
+			if(b->posY + b->height >= this->contentTopY && b->posY <= this->height) {
+				b->render(this->minecraft, this->dragMoved ? -999 : mx, this->dragMoved ? -999 : my);
+			}
+		}
+		if(this->minecraft && this->height > 0) {
+			glDisable(GL_SCISSOR_TEST);
+		}
+
+		// Subtle MCPE pixel scrollbar indicator when content overflows vertically
+		if(this->maxScroll > 0.0f) {
+			int32_t trackX = this->width - 6;
+			int32_t trackY = this->contentTopY + 3;
+			int32_t trackH = this->height - trackY - 4;
+			if(trackH > 16) {
+				int32_t totalH = (this->height - this->contentTopY) + (int32_t)this->maxScroll;
+				int32_t thumbH = std::max(14, (trackH * (this->height - this->contentTopY)) / std::max(1, totalH));
+				int32_t thumbY = trackY + (int32_t)((float)(trackH - thumbH) * (this->scrollY / this->maxScroll));
+				this->fill(trackX, trackY, trackX + 3, trackY + trackH, 0x55000000);
+				this->fill(trackX, thumbY, trackX + 3, thumbY + thumbH, 0xCCDDDDDD);
+			}
+		}
+
+		// Always draw Header & Back cleanly on top
+		if(this->header) this->header->render(this->minecraft, mx, my);
+		if(this->backButton) this->backButton->render(this->minecraft, mx, my);
 	}
 
 	virtual bool_t renderGameBehind() override {

@@ -1144,6 +1144,17 @@ int oldpe_get_voice_hud_state(float* out4) {
 }
 
 EMSCRIPTEN_KEEPALIVE
+void oldpe_set_voice_ui_state(int state) {
+	WebOverlayUI::setVoiceUiState(state);
+}
+
+EMSCRIPTEN_KEEPALIVE
+void oldpe_local_chat(const char* msg) {
+	if(!g_mc || !g_mc->level || !msg || !msg[0]) return;
+	g_mc->gui.addMessage("", std::string(msg), 180);
+}
+
+EMSCRIPTEN_KEEPALIVE
 int oldpe_is_typing_or_menu() {
 	if(!g_mc || !g_mc->level || !g_mc->player) return 1;
 	if(g_platform.keyboardShown) return 1;

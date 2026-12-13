@@ -1,9 +1,8 @@
-// OldPE Web 3D Proximity & Global Voice Client (/ws/voice)
-// Shared binary Opus 16kHz mono 20ms protocol with VR client.
+// OldPE Web 3D Proximity Voice Client (/ws/voice)
+// Shared binary Opus 16kHz mono 20ms protocol with VR client (3D proximity only, <= 32 blocks, same dimension).
 (() => {
   const CODEC_OPUS = 1;
   const SCOPE_3D = 0;
-  const SCOPE_GLOBAL = 1;
   const FLAG_EOS = 0x01;
   const FLAG_CLIP = 0x02;
 
@@ -13,8 +12,7 @@
   const DOWN_HDR = 20;
   const UP_HDR = 6;
 
-  const PREF_MODE = 'oldpe_voice_mode';     // 'ptt' | 'live'
-  const PREF_SCOPE = 'oldpe_voice_scope';   // '3d' | 'global'
+  const PREF_MODE = 'oldpe_voice_mode'; // 'ptt' | 'live'
   const PREF_VOL = 'oldpe_voice_volume';
 
   const WORKLET_CODE = `
@@ -40,26 +38,6 @@
     registerProcessor('oldpe-voice-capture', OldPEVoiceCapture);
   `;
 
-  // Crisp pixel-art microphone SVG icons (no text)
-  const SVG_MIC = `<svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
-    <rect x="6" y="2" width="4" height="6" fill="currentColor"/>
-    <rect x="4" y="6" width="1" height="3" fill="currentColor"/>
-    <rect x="11" y="6" width="1" height="3" fill="currentColor"/>
-    <rect x="5" y="9" width="6" height="1" fill="currentColor"/>
-    <rect x="7" y="10" width="2" height="3" fill="currentColor"/>
-    <rect x="5" y="13" width="6" height="1" fill="currentColor"/>
-  </svg>`;
-
-  const SVG_MIC_OFF = `<svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
-    <rect x="6" y="2" width="4" height="6" fill="currentColor" opacity="0.55"/>
-    <rect x="4" y="6" width="1" height="3" fill="currentColor" opacity="0.55"/>
-    <rect x="11" y="6" width="1" height="3" fill="currentColor" opacity="0.55"/>
-    <rect x="5" y="9" width="6" height="1" fill="currentColor" opacity="0.55"/>
-    <rect x="7" y="10" width="2" height="3" fill="currentColor" opacity="0.55"/>
-    <rect x="5" y="13" width="6" height="1" fill="currentColor" opacity="0.55"/>
-    <path d="M2 2 L14 14" stroke="#ff5555" stroke-width="2"/>
-  </svg>`;
-
   function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
   class OldPEVoiceClient {
@@ -73,9 +51,8 @@
       this.pingTimer = null;
       this.selfId = 0;
 
-      // Config (Web defaults: PTT hold-to-record + 3D proximity)
+      // Config (Web defaults: PTT hold-to-record, 3D proximity only)
       this.mode = localStorage.getItem(PREF_MODE) === 'live' ? 'live' : 'ptt';
-      this.scope = localStorage.getItem(PREF_SCOPE) === 'global' ? 'global' : '3d';
       const savedVol = parseFloat(localStorage.getItem(PREF_VOL));
       this.volume = Number.isFinite(savedVol) ? clamp(savedVol, 0, 1.5) : 1.0;
       this.deafened = false;
@@ -126,10 +103,10 @@
       this.inWorld = false;
       this.isTouch = false;
       this.lastBtnRectKey = '';
+      this.lastNativeUiState = -1;
       this.listener = { valid: false, x: 0, y: 64, z: 0, yawDeg: 0 };
       this.rafId = 0;
       this.uiBuilt = false;
-      this.toastTimer = null;
 
       this._bindGlobalKeys();
     }
@@ -153,6 +130,15 @@
         this.encHandle = M._oldpe_opus_enc_create(SAMPLE_RATE, 20000);
       }
       return Boolean(this.encHandle && this.wasmInPtr && this.wasmOutPtr);
+    }
+
+    // Local private chat notification (visible ONLY to local player inside MCPE's native chat box)
+    _localChat(msg) {
+      const M = this.module;
+      if (!M || !M.ccall || !msg) return;
+      try {
+        M.ccall('oldpe_local_chat', null, ['string'], [String(msg)]);
+      } catch {}
     }
 
     connect(token) {
@@ -207,7 +193,7 @@
       ws.onopen = () => {
         if (this.ws !== ws) return;
         this.connected = true;
-        this._sendControl({ type: 'config', scope: this.scope, deafened: this.deafened });
+        this._sendControl({ type: 'config', deafened: this.deafened });
         clearInterval(this.pingTimer);
         this.pingTimer = setInterval(() => {
           if (this.ws === ws && ws.readyState === WebSocket.OPEN) {
@@ -263,32 +249,27 @@
         }
         this._clearPeers();
         if (Array.isArray(msg.peers)) {
-          for (const p of msg.peers) this._addPeer(p.id, p.username, p.scope);
+          for (const p of msg.peers) this._addPeer(p.id, p.username);
         }
         this._renderSpeakers();
       } else if (msg.type === 'peer_join') {
-        this._addPeer(msg.id, msg.username, msg.scope);
+        this._addPeer(msg.id, msg.username);
       } else if (msg.type === 'peer_leave') {
         this._removePeer(msg.id);
         this._renderSpeakers();
-      } else if (msg.type === 'peer_state') {
-        const p = this.peers.get(msg.id);
-        if (p) p.scope = msg.scope === 'global' ? 'global' : '3d';
       }
     }
 
-    _addPeer(id, username, scope) {
+    _addPeer(id, username) {
       if (!id || id === this.selfId) return;
       let p = this.peers.get(id);
       if (p) {
         p.username = username || p.username;
-        p.scope = scope === 'global' ? 'global' : '3d';
         return p;
       }
       p = {
         id,
         username: username || ('Player#' + id),
-        scope: scope === 'global' ? 'global' : '3d',
         muted: false,
         decHandle: 0,
         panner: null,
@@ -297,9 +278,9 @@
         nextTime: 0,
         lastSeq: -1,
         lastUtt: -1,
+        notifiedUtt: -1,
         lastRxMs: 0,
         x: 0, y: 64, z: 0,
-        lastPacketScope: SCOPE_3D,
         speaking: false,
       };
       this.peers.set(id, p);
@@ -344,7 +325,6 @@
       return this.playCtx;
     }
 
-    // Create & unlock capture AudioContext synchronously inside user gesture (critical for mobile Safari/Chrome!)
     _ensureMicCtxSync() {
       if (this.micCtx) {
         if (this.micCtx.state === 'suspended') {
@@ -411,18 +391,7 @@
         peer.gain.gain.setTargetAtTime(0, now, 0.02);
         return;
       }
-      if (peer.lastPacketScope === SCOPE_GLOBAL || !this.listener.valid) {
-        if (peer.panner) {
-          if (peer.panner.positionX) {
-            peer.panner.positionX.setValueAtTime(0, now);
-            peer.panner.positionY.setValueAtTime(0, now);
-            peer.panner.positionZ.setValueAtTime(0, now);
-          } else {
-            peer.panner.setPosition(0, 0, 0);
-          }
-        } else if (peer.stereoPanner) {
-          peer.stereoPanner.pan.setValueAtTime(0, now);
-        }
+      if (!this.listener.valid) {
         peer.gain.gain.setTargetAtTime(1.0, now, 0.02);
         return;
       }
@@ -471,7 +440,6 @@
       const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
       const meta = dv.getUint8(0);
       const codec = meta & 0x0f;
-      const scope = (meta >> 4) & 0x0f;
       const flags = dv.getUint8(1);
       if (codec !== CODEC_OPUS) return;
 
@@ -484,15 +452,15 @@
       const payloadLen = u8.length - DOWN_HDR;
 
       let peer = this.peers.get(speakerId);
-      if (!peer) peer = this._addPeer(speakerId, 'Player#' + speakerId, scope === SCOPE_GLOBAL ? 'global' : '3d');
+      if (!peer) peer = this._addPeer(speakerId, 'Player#' + speakerId);
       if (!peer || peer.muted || this.deafened) return;
 
       peer.x = sx;
       peer.y = sy;
       peer.z = sz;
-      peer.lastPacketScope = scope;
 
       const isEos = (flags & FLAG_EOS) !== 0;
+      const isClip = (flags & FLAG_CLIP) !== 0;
       if (payloadLen === 0 && isEos) {
         peer.speaking = false;
         peer.lastSeq = -1;
@@ -529,6 +497,12 @@
         this._queuePeerPcm(peer, nDec);
       }
 
+      // Show a single local private chat notice when receiving a nearby PTT voice clip
+      if (isClip && peer.notifiedUtt !== uttId) {
+        peer.notifiedUtt = uttId;
+        this._localChat(`[语音] ${peer.username} 在附近发来一段语音`);
+      }
+
       peer.lastSeq = seq;
       peer.lastUtt = uttId;
       peer.lastRxMs = nowMs;
@@ -563,17 +537,16 @@
       }
       if (this.micStarting) return this.micStarting;
 
-      // Unlock/create both AudioContexts synchronously before awaiting getUserMedia!
       this._ensurePlayCtx();
       const ctx = this._ensureMicCtxSync();
 
       this.micStarting = (async () => {
         if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          this._toast('需 HTTPS 环境才能使用麦克风');
+          this._localChat('[语音] 需要 HTTPS 环境才能使用麦克风');
           return false;
         }
         if (!ctx || !this._ensureWasmBuffers()) {
-          this._toast('语音编码器尚未就绪');
+          this._localChat('[语音] 语音编码器尚未就绪');
           return false;
         }
         let stream;
@@ -588,7 +561,7 @@
             video: false,
           });
         } catch {
-          this._toast('未获得麦克风权限');
+          this._localChat('[语音] 未获得麦克风权限');
           return false;
         }
 
@@ -622,7 +595,7 @@
         }
         if (!node) {
           stream.getTracks().forEach((t) => t.stop());
-          this._toast('当前浏览器不支持录音');
+          this._localChat('[语音] 当前浏览器不支持录音');
           return false;
         }
 
@@ -699,8 +672,7 @@
       const len = payload ? payload.length : 0;
       const pkt = new Uint8Array(UP_HDR + len);
       const dv = new DataView(pkt.buffer);
-      const scopeByte = this.scope === 'global' ? SCOPE_GLOBAL : SCOPE_3D;
-      dv.setUint8(0, (scopeByte << 4) | CODEC_OPUS);
+      dv.setUint8(0, (SCOPE_3D << 4) | CODEC_OPUS);
       dv.setUint8(1, flags);
       dv.setUint16(2, (this.seq++) & 0xffff, true);
       dv.setUint16(4, uttId & 0xffff, true);
@@ -720,7 +692,6 @@
         return;
       }
 
-      // Live mode: RMS VAD with 320ms (16-frame) hangover
       let sumSq = 0;
       for (let i = 0; i < FRAME_SAMPLES; i++) sumSq += pcm320[i] * pcm320[i];
       const rms = Math.sqrt(sumSq / FRAME_SAMPLES);
@@ -750,7 +721,7 @@
       if (opus) this._sendAudioPacket(opus, 0, this.uttId);
     }
 
-    // ---- PTT Hold-to-Record & Release-to-Send (race-free on mobile!) ----
+    // ---- PTT Hold-to-Record & Release-to-Send ----
     startPtt() {
       if (!this.connected || !this.inWorld || this.mode !== 'ptt') return;
       this.pttPointerDown = true;
@@ -770,7 +741,6 @@
         return;
       }
 
-      // First press: request mic permission; only enter recording if finger/key is STILL held after grant!
       const wasReady = this.micReady;
       this._ensureMic().then((ok) => {
         if (!ok || !this.connected || !this.inWorld || this.mode !== 'ptt') {
@@ -779,7 +749,7 @@
           return;
         }
         if (!this.pttPointerDown) {
-          if (!wasReady) this._toast('麦克风已就绪，按住即可说话');
+          if (!wasReady) this._localChat('[语音] 麦克风已就绪，按住即可说话');
           this.pttHolding = false;
           this._renderUI();
           return;
@@ -801,7 +771,6 @@
       }
       this.pttHolding = false;
 
-      // Flush partial tail frame so short utterances never get dropped
       if (this.frameAccumLen > 0) {
         this.frameAccum.fill(0, this.frameAccumLen);
         const tail = this._encodeFrame(this.frameAccum);
@@ -811,8 +780,12 @@
 
       const frames = this.pttFrames;
       this.pttFrames = [];
-      if (frames.length >= 1) {
+      if (frames.length >= 2) {
+        const secs = (frames.length * 0.02).toFixed(1);
+        this._localChat(`[语音] 已发送 ${secs} 秒语音（附近 32 格内可听见）`);
         this._sendPttClip(frames);
+      } else {
+        this._localChat('[语音] 说话时间太短，未发送');
       }
       this._renderUI();
     }
@@ -843,7 +816,6 @@
         return true;
       };
 
-      // Prefill 4 frames immediately then pace at 18ms so 3D pos tracks live & bandwidth stays flat
       for (let i = 0; i < 4; i++) {
         if (!sendOne()) return;
       }
@@ -886,20 +858,12 @@
       this._renderUI();
     }
 
-    setScope(nextScope) {
-      if (nextScope !== '3d' && nextScope !== 'global') return;
-      this.scope = nextScope;
-      localStorage.setItem(PREF_SCOPE, nextScope);
-      this._sendControl({ type: 'config', scope: this.scope, deafened: this.deafened });
-      this._renderUI();
-    }
-
     setDeafened(val) {
       this.deafened = Boolean(val);
       if (this.masterGain && this.playCtx) {
         this.masterGain.gain.setTargetAtTime(this.deafened ? 0 : this.volume, this.playCtx.currentTime, 0.02);
       }
-      this._sendControl({ type: 'config', scope: this.scope, deafened: this.deafened });
+      this._sendControl({ type: 'config', deafened: this.deafened });
       this._renderUI();
     }
 
@@ -931,7 +895,7 @@
       }
     }
 
-    // ---- 60fps Listener Pose + Exact In-World HUD Sync ----
+    // ---- 60fps Listener Pose + Exact In-World Native Spritesheet Hit-Box Sync ----
     _startPoseLoop() {
       if (this.rafId) return;
       const canvas = document.getElementById('canvas');
@@ -949,7 +913,6 @@
           this.inWorld = nowInWorld;
           this.isTouch = nowTouch;
 
-          // If leaving world / opening menu while holding PTT, cleanly release!
           if (!nowInWorld && (this.pttHolding || this.pttPointerDown)) {
             this.endPtt();
           }
@@ -1039,7 +1002,7 @@
       }
     }
 
-    // ---- Keyboard Push-to-Talk (Hold V; completely silent/empty UI on desktop when idle) ----
+    // ---- Keyboard Push-to-Talk (Hold V; completely empty UI on desktop when idle) ----
     _bindGlobalKeys() {
       window.addEventListener('keydown', (e) => {
         if (e.code !== 'KeyV' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -1066,47 +1029,20 @@
       });
     }
 
-    // ---- Minimal Native-Aligned Pixel UI (Touch: single icon button between Pause & Chat; Desktop: empty when idle) ----
+    // ---- Transparent Hit-Box Over Native MCPE Spritesheet Mic Button ----
     _buildUI() {
       this.uiBuilt = true;
       const style = document.createElement('style');
       style.textContent = `
         #voiceTouchBtn {
           position: fixed; z-index: 60; display: none;
-          align-items: center; justify-content: center;
           padding: 0; margin: 0; box-sizing: border-box;
-          border: 2px solid rgba(0, 0, 0, 0.72);
-          background: rgba(110, 110, 110, 0.78);
-          color: #ffffff;
-          box-shadow: inset 2px 2px 0 rgba(255,255,255,0.28), inset -2px -2px 0 rgba(0,0,0,0.38);
+          border: none; background: transparent; box-shadow: none;
           user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
           touch-action: none; cursor: pointer; outline: none;
           -webkit-tap-highlight-color: transparent;
         }
-        #voiceTouchBtn.visible { display: flex; }
-        #voiceTouchBtn svg { width: 64%; height: 64%; pointer-events: none; filter: drop-shadow(1px 1px 0 rgba(0,0,0,0.8)); }
-        #voiceTouchBtn.rec {
-          background: rgba(190, 44, 44, 0.92);
-          border-color: #ff6666;
-          box-shadow: 0 0 10px rgba(255, 70, 70, 0.75), inset 2px 2px 0 rgba(255,255,255,0.28);
-        }
-        #voiceTouchBtn.sending {
-          background: rgba(45, 130, 62, 0.9);
-          border-color: #55ff55;
-        }
-        #voiceTouchBtn.live-on {
-          background: rgba(54, 126, 42, 0.85);
-          border-color: #36d64a;
-        }
-        #voiceTouchBtn.live-talking {
-          background: rgba(70, 168, 52, 0.95);
-          border-color: #66ff66;
-          box-shadow: 0 0 10px rgba(85, 255, 85, 0.7);
-        }
-        #voiceTouchBtn.muted {
-          background: rgba(70, 70, 70, 0.72);
-          color: #cccccc;
-        }
+        #voiceTouchBtn.visible { display: block; }
         #voiceOverlayInfo {
           position: fixed; right: 10px; top: 54px; z-index: 59;
           display: flex; flex-direction: column; align-items: flex-end; gap: 4px;
@@ -1120,11 +1056,6 @@
         }
         .v-dot { width: 6px; height: 6px; background: #55ff55; display: inline-block; }
         .v-dot.rec { background: #ff5555; }
-        #voiceToast {
-          background: rgba(24, 20, 20, 0.88); color: #ffdf8e;
-          border: 2px solid #000; padding: 3px 8px; font-size: 11px;
-          text-shadow: 1px 1px 0 #000; display: none;
-        }
       `;
       document.head.appendChild(style);
 
@@ -1132,19 +1063,16 @@
       btn.id = 'voiceTouchBtn';
       btn.type = 'button';
       btn.setAttribute('aria-label', 'Voice');
-      btn.innerHTML = SVG_MIC;
       document.body.appendChild(btn);
 
       const info = document.createElement('div');
       info.id = 'voiceOverlayInfo';
-      info.innerHTML = `<div id="voiceSpeakers"></div><div id="voiceToast"></div>`;
+      info.innerHTML = `<div id="voiceSpeakers"></div>`;
       document.body.appendChild(info);
 
       this.elTouchBtn = btn;
       this.elSpeakers = info.querySelector('#voiceSpeakers');
-      this.elToast = info.querySelector('#voiceToast');
 
-      // Block all touch/mouse/context events from reaching MCPE canvas
       btn.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); });
       for (const ev of ['mousedown', 'mouseup', 'mousemove', 'touchstart', 'touchmove', 'touchend', 'touchcancel', 'click']) {
         btn.addEventListener(ev, (e) => {
@@ -1181,16 +1109,6 @@
       this._renderUI();
     }
 
-    _toast(msg) {
-      if (!this.elToast) return;
-      this.elToast.textContent = msg;
-      this.elToast.style.display = 'block';
-      clearTimeout(this.toastTimer);
-      this.toastTimer = setTimeout(() => {
-        if (this.elToast) this.elToast.style.display = 'none';
-      }, 2400);
-    }
-
     _renderSpeakers() {
       if (!this.elSpeakers) return;
       if (!this.inWorld || !this.connected) {
@@ -1198,7 +1116,6 @@
         return;
       }
       let html = '';
-      // On desktop (no visible mic button), show a tiny active indicator ONLY while transmitting
       if (!this.isTouch) {
         if (this.pttHolding) {
           html += `<div class="v-badge"><span class="v-dot rec"></span><span>MIC</span></div>`;
@@ -1221,19 +1138,25 @@
       if (!this.uiBuilt || !this.elTouchBtn) return;
       const showTouchBtn = this.inWorld && this.isTouch && this.connected;
       this.elTouchBtn.className = showTouchBtn ? 'visible' : '';
+
+      // Sync visual state to native WebOverlayUI.cpp spritesheet mic button:
+      // 0=hidden, 1=idle PTT, 2=recording(pressed+red), 3=sending/live_talking(green), 4=live_on, 5=live_muted
+      let nativeState = 0;
       if (showTouchBtn) {
         if (this.mode === 'ptt') {
-          this.elTouchBtn.innerHTML = SVG_MIC;
-          if (this.pttHolding) this.elTouchBtn.classList.add('rec');
-          else if (this.pttSending) this.elTouchBtn.classList.add('sending');
+          if (this.pttHolding) nativeState = 2;
+          else if (this.pttSending) nativeState = 3;
+          else nativeState = 1;
         } else {
-          if (this.liveMuted) {
-            this.elTouchBtn.innerHTML = SVG_MIC_OFF;
-            this.elTouchBtn.classList.add('muted');
-          } else {
-            this.elTouchBtn.innerHTML = SVG_MIC;
-            this.elTouchBtn.classList.add(this.isSendingLive ? 'live-talking' : 'live-on');
-          }
+          if (this.liveMuted) nativeState = 5;
+          else if (this.isSendingLive) nativeState = 3;
+          else nativeState = 4;
+        }
+      }
+      if (nativeState !== this.lastNativeUiState) {
+        this.lastNativeUiState = nativeState;
+        if (this.module && this.module._oldpe_set_voice_ui_state) {
+          try { this.module._oldpe_set_voice_ui_state(nativeState); } catch {}
         }
       }
       this._renderSpeakers();

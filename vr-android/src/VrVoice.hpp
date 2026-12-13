@@ -8,13 +8,8 @@ struct Screen;
 namespace VrVoice {
 
 enum class Mode {
-	Live = 0, // VR default: real-time voice with VAD
-	PTT = 1   // Hold Left-Stick to record, release to send
-};
-
-enum class Scope {
-	Proximity3D = 0, // 3D positional audio (<= 32 blocks, same dimension)
-	Global = 1       // Server-wide broadcast channel
+	Live = 0, // VR default: real-time 3D proximity voice with VAD
+	PTT = 1   // Short-tap X = Chat, Long-hold X (>=0.25s) = Hold to Talk
 };
 
 void init(ANativeActivity* activity);
@@ -29,8 +24,6 @@ void tick(Minecraft* mc, bool pttHeld);
 
 Mode mode();
 void setMode(Mode m);
-Scope scope();
-void setScope(Scope s);
 bool isMicMuted();
 void setMicMuted(bool m);
 bool isDeafened();

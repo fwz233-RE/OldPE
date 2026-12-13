@@ -68,6 +68,8 @@ void render(NinecraftApp* mc);
 // Returns bitmask (bit0=inWorld && levelGenerated && !hideGUI, bit1=touchscreen) and fills out4 with
 // normalized [x, y, w, h] (0..1 of canvas) of the top-right touch mic icon slot between [Pause ||] and [Chat].
 int getVoiceHudState(NinecraftApp* mc, float* out4);
+// Visual state of the native spritesheet touch mic icon: 0=hidden, 1=idle, 2=recording(pressed+red), 3=sending/talking(green), 4=live_on, 5=live_muted
+void setVoiceUiState(int state);
 
 } // namespace WebOverlayUI
 

@@ -40,7 +40,6 @@ namespace {
 
 static constexpr uint8_t CODEC_OPUS = 1;
 static constexpr uint8_t SCOPE_3D = 0;
-static constexpr uint8_t SCOPE_GLOBAL = 1;
 static constexpr uint8_t FLAG_EOS = 0x01;
 static constexpr uint8_t FLAG_CLIP = 0x02;
 
@@ -227,12 +226,6 @@ struct PeerPlayer {
 			alSourcef(source, AL_GAIN, 0.0f);
 			return;
 		}
-		if(lastScope == SCOPE_GLOBAL) {
-			alSourcei(source, AL_SOURCE_RELATIVE, AL_TRUE);
-			alSource3f(source, AL_POSITION, 0.0f, 0.0f, 0.0f);
-			alSourcef(source, AL_GAIN, 1.0f);
-			return;
-		}
 		float dx = x - lx;
 		float dy = y - ly;
 		float dz = z - lz;
@@ -264,9 +257,8 @@ struct PeerPlayer {
 	}
 };
 
-// ---- Global VR Voice state ----
+// ---- Global VR Voice state (3D proximity only) ----
 static std::atomic<int> g_mode{(int)Mode::Live};          // VR defaults to Live!
-static std::atomic<int> g_scope{(int)Scope::Proximity3D};
 static std::atomic<bool> g_micMuted{false};
 static std::atomic<bool> g_deafened{false};
 static std::atomic<bool> g_suspended{false};
@@ -274,6 +266,14 @@ static std::atomic<bool> g_wantConnected{false};
 static std::atomic<bool> g_wsConnected{false};
 static std::atomic<bool> g_pttHeld{false};
 static std::atomic<bool> g_txActive{false};
+static std::mutex g_noticeMtx;
+static std::deque<std::string> g_pendingNotices;
+
+static void pushLocalNotice(const std::string& msg) {
+	std::lock_guard<std::mutex> lk(g_noticeMtx);
+	if(g_pendingNotices.size() > 8) g_pendingNotices.pop_front();
+	g_pendingNotices.push_back(msg);
+}
 
 static std::string g_token;
 static double g_nextReconnectMs = 0.0;
@@ -291,9 +291,8 @@ static std::atomic<uint16_t> g_uttId{1};
 
 static void sendVoiceFrame(const uint8_t* opusData, size_t opusLen, uint8_t flags, uint16_t uttId) {
 	if(!g_wsConnected.load()) return;
-	uint8_t scopeVal = (g_scope.load() == (int)Scope::Global) ? SCOPE_GLOBAL : SCOPE_3D;
 	std::vector<uint8_t> pkt(UP_HDR + opusLen);
-	pkt[0] = (uint8_t)((scopeVal << 4) | CODEC_OPUS);
+	pkt[0] = (uint8_t)((SCOPE_3D << 4) | CODEC_OPUS);
 	pkt[1] = flags;
 	uint16_t seq = g_seq.fetch_add(1);
 	writeU16LE(pkt.data() + 2, seq);
@@ -304,10 +303,9 @@ static void sendVoiceFrame(const uint8_t* opusData, size_t opusLen, uint8_t flag
 
 static void sendConfigJson() {
 	if(!g_wsConnected.load()) return;
-	const char* sc = (g_scope.load() == (int)Scope::Global) ? "global" : "3d";
 	const char* df = g_deafened.load() ? "true" : "false";
-	char buf[128];
-	snprintf(buf, sizeof(buf), "{\"type\":\"config\",\"scope\":\"%s\",\"deafened\":%s}", sc, df);
+	char buf[96];
+	snprintf(buf, sizeof(buf), "{\"type\":\"config\",\"deafened\":%s}", df);
 	OldPENet::voiceWsSendText(buf);
 }
 
@@ -451,7 +449,11 @@ static void captureLoop() {
 				pttOutQueue.clear();
 			} else if(!pttNow && pttRecording) {
 				pttRecording = false;
-				if(pttRecorded.size() >= 3) {
+				if(pttRecorded.size() >= 1) {
+					double secs = (double)pttRecorded.size() * 0.02;
+					char nbuf[96];
+					snprintf(nbuf, sizeof(nbuf), "[Voice] Sent %.1fs nearby", secs);
+					pushLocalNotice(nbuf);
 					pttOutUtt = g_uttId.fetch_add(1);
 					if(pttOutUtt == 0) pttOutUtt = g_uttId.fetch_add(1);
 					pttOutQueue.clear();
@@ -664,14 +666,13 @@ static void handleAudioPacket(const std::vector<uint8_t>& pkt, float lx, float l
 	peer.applySpatial(lx, ly, lz, g_deafened.load());
 }
 
-// ---- Native MCPE Touch::TButton Voice Settings Screen for VR ----
+// ---- Native MCPE Touch::TButton Voice Settings Screen for VR (3D proximity only) ----
 class VoiceSettingsScreen : public Screen {
 public:
 	bool inWorld;
 	Touch::THeader* header = nullptr;
 	Touch::TButton* backBtn = nullptr;
 	Touch::TButton* modeBtn = nullptr;
-	Touch::TButton* scopeBtn = nullptr;
 	Touch::TButton* micBtn = nullptr;
 	Touch::TButton* deafenBtn = nullptr;
 
@@ -681,17 +682,13 @@ public:
 		safeRemove<Touch::THeader>(header);
 		safeRemove<Touch::TButton>(backBtn);
 		safeRemove<Touch::TButton>(modeBtn);
-		safeRemove<Touch::TButton>(scopeBtn);
 		safeRemove<Touch::TButton>(micBtn);
 		safeRemove<Touch::TButton>(deafenBtn);
 	}
 
 	void refreshLabels() {
 		if(modeBtn) {
-			modeBtn->setMsg(mode() == Mode::Live ? "Mode: Live Voice (VR Default)" : "Mode: Hold L-Stick to Talk");
-		}
-		if(scopeBtn) {
-			scopeBtn->setMsg(scope() == Scope::Proximity3D ? "Channel: 3D Proximity (32m)" : "Channel: Global Server");
+			modeBtn->setMsg(mode() == Mode::Live ? "Mode: Live Voice (VR Default)" : "Mode: Hold X to Talk");
 		}
 		if(micBtn) {
 			micBtn->setMsg(isMicMuted() ? "Microphone: MUTED" : "Microphone: ON");
@@ -705,26 +702,22 @@ public:
 		header = new Touch::THeader(0, "Voice Chat Settings");
 		backBtn = new Touch::TButton(1, "Back", 0);
 		modeBtn = new Touch::TButton(2, "Mode", 0);
-		scopeBtn = new Touch::TButton(3, "Channel", 0);
 		micBtn = new Touch::TButton(4, "Mic", 0);
 		deafenBtn = new Touch::TButton(5, "Audio", 0);
 
 		backBtn->init(minecraft);
 		modeBtn->init(minecraft);
-		scopeBtn->init(minecraft);
 		micBtn->init(minecraft);
 		deafenBtn->init(minecraft);
 
 		buttons.push_back(header);
 		buttons.push_back(backBtn);
 		buttons.push_back(modeBtn);
-		buttons.push_back(scopeBtn);
 		buttons.push_back(micBtn);
 		buttons.push_back(deafenBtn);
 
 		field_2C.push_back(backBtn);
 		field_2C.push_back(modeBtn);
-		field_2C.push_back(scopeBtn);
 		field_2C.push_back(micBtn);
 		field_2C.push_back(deafenBtn);
 		refreshLabels();
@@ -745,12 +738,12 @@ public:
 		int32_t btnH = 26;
 		int32_t gap = 6;
 		int32_t bx = (width - btnW) / 2;
-		int32_t totalH = btnH * 4 + gap * 3;
+		int32_t totalH = btnH * 3 + gap * 2;
 		int32_t startY = 30 + (height - 34 - totalH) / 2;
 		if(startY < 34) startY = 34;
 
-		Touch::TButton* rows[4] = {modeBtn, scopeBtn, micBtn, deafenBtn};
-		for(int i = 0; i < 4; ++i) {
+		Touch::TButton* rows[3] = {modeBtn, micBtn, deafenBtn};
+		for(int i = 0; i < 3; ++i) {
 			rows[i]->posX = bx;
 			rows[i]->posY = startY + (btnH + gap) * i;
 			rows[i]->width = btnW;
@@ -782,9 +775,6 @@ public:
 			closeScreen();
 		} else if(b == modeBtn) {
 			setMode(mode() == Mode::Live ? Mode::PTT : Mode::Live);
-			refreshLabels();
-		} else if(b == scopeBtn) {
-			setScope(scope() == Scope::Proximity3D ? Scope::Global : Scope::Proximity3D);
 			refreshLabels();
 		} else if(b == micBtn) {
 			setMicMuted(!isMicMuted());
@@ -908,6 +898,18 @@ void tick(Minecraft* mc, bool pttHeld) {
 		OldPENet::voiceWsSendText("{\"type\":\"ping\"}");
 	}
 
+	// Flush any local private chat notices on the main thread
+	if(mc) {
+		std::deque<std::string> notices;
+		{
+			std::lock_guard<std::mutex> lk(g_noticeMtx);
+			notices.swap(g_pendingNotices);
+		}
+		for(const auto& msg : notices) {
+			mc->gui.addMessage("", msg, 180);
+		}
+	}
+
 	// Update 3D spatial positions & speaking timeout for all peers
 	bool deaf = g_deafened.load();
 	for(auto& kv : g_peers) {
@@ -924,11 +926,6 @@ void tick(Minecraft* mc, bool pttHeld) {
 
 Mode mode() { return (Mode)g_mode.load(); }
 void setMode(Mode m) { g_mode.store((int)m); }
-Scope scope() { return (Scope)g_scope.load(); }
-void setScope(Scope s) {
-	g_scope.store((int)s);
-	sendConfigJson();
-}
 bool isMicMuted() { return g_micMuted.load(); }
 void setMicMuted(bool m) { g_micMuted.store(m); }
 bool isDeafened() { return g_deafened.load(); }
@@ -955,7 +952,7 @@ std::string hudStatusLine() {
 		return "Voice: " + speakers;
 	}
 	if(g_txActive.load()) {
-		return (scope() == Scope::Global) ? "Mic: Talking [Global]" : "Mic: Talking [3D]";
+		return "Mic: Talking";
 	}
 	if(mode() == Mode::PTT && g_pttHeld.load()) {
 		return "Mic: Recording...";

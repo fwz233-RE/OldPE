@@ -82,6 +82,7 @@ static double s_nowPlayingUntilMs = 0.0;
 // Cached native MCPE NinePatchLayer for mobile-only Pause '||' button
 static NinePatchLayer* s_trigNormal = nullptr;
 static NinePatchLayer* s_trigPressed = nullptr;
+static int s_voiceUiState = 0;
 
 // Optional synchronous user-gesture hotspots for Fullscreen, PauseScreen "Back to game", & ChatScreen Send/Back
 static Screen* s_fsHotspotOwner = nullptr;
@@ -704,6 +705,50 @@ void render(NinecraftApp* mc) {
 		fillRect(rx + 0.75f, barY + 0.75f, rx + barW + 0.75f, barY + barH + 0.75f, shCol);
 		fillRect(lx, barY, lx + barW, barY + barH, fgCol);
 		fillRect(rx, barY, rx + barW, barY + barH, fgCol);
+#ifndef OLDPE_ANDROID
+		// 1b. Native spritesheet pixel microphone icon button cleanly between [Pause ||] and [Chat]
+		if(s_voiceUiState > 0 && L.mobileVoice.w > 0.0f) {
+			bool vPressed = (s_voiceUiState == 2);
+			float vAlpha = vPressed ? 0.85f : 0.55f;
+			fillRect(L.mobileVoice.x - 1.0f, L.mobileVoice.y - 1.0f,
+				L.mobileVoice.x + L.mobileVoice.w + 1.0f, L.mobileVoice.y + L.mobileVoice.h + 1.0f,
+				((uint32_t)(vAlpha * 160.0f) << 24));
+			drawNinePatchButton(vPressed ? s_trigPressed : s_trigNormal, L.mobileVoice, vAlpha);
+
+			uint32_t vaByte = (uint32_t)((vPressed ? 0.96f : (s_voiceUiState == 3 ? 0.92f : 0.85f)) * 255.0f);
+			uint32_t vSh = (vaByte << 24) | 0x383838u;
+			uint32_t vFgRgb = 0xFFFFFFu;
+			if(s_voiceUiState == 2) vFgRgb = 0xFF5555u;      // Recording: bright MC red
+			else if(s_voiceUiState == 3) vFgRgb = 0x55FF55u; // Sending / live talking: bright MC green
+			else if(s_voiceUiState == 4) vFgRgb = 0x8CFF8Cu; // Live mic armed: soft green
+			else if(s_voiceUiState == 5) vFgRgb = 0xB8B8B8u; // Live mic muted: grey
+			uint32_t vFg = (vaByte << 24) | vFgRgb;
+
+			float bx = L.mobileVoice.x;
+			float by = L.mobileVoice.y;
+			float u = L.mobileVoice.w / 16.0f;
+			auto drawMicRect = [&](float gx0, float gy0, float gx1, float gy1, uint32_t col, bool shadow) {
+				float rx0 = bx + gx0 * u, ry0 = by + gy0 * u, rx1 = bx + gx1 * u, ry1 = by + gy1 * u;
+				if(shadow) fillRect(rx0 + 0.65f, ry0 + 0.65f, rx1 + 0.65f, ry1 + 0.65f, vSh);
+				fillRect(rx0, ry0, rx1, ry1, col);
+			};
+			// Crisp pixel microphone silhouette matching the exact weight of '||' and Chat icons
+			drawMicRect(6.2f, 2.8f, 9.8f, 8.2f, vFg, true);   // Mic head
+			drawMicRect(4.5f, 6.2f, 5.6f, 9.2f, vFg, true);   // Left cradle
+			drawMicRect(10.4f, 6.2f, 11.5f, 9.2f, vFg, true); // Right cradle
+			drawMicRect(4.8f, 8.8f, 11.2f, 9.9f, vFg, true);  // Bottom cradle
+			drawMicRect(7.4f, 9.8f, 8.6f, 12.0f, vFg, true);  // Stand stem
+			drawMicRect(5.5f, 11.8f, 10.5f, 12.9f, vFg, true);// Stand base
+			if(s_voiceUiState == 5) {
+				// Diagonal red mute slash
+				uint32_t slashCol = (vaByte << 24) | 0xFF4444u;
+				for(int k = 0; k < 6; ++k) {
+					float t = 3.2f + (float)k * 1.55f;
+					drawMicRect(t, t, t + 1.6f, t + 1.6f, slashCol, false);
+				}
+			}
+		}
+#endif
 	}
 
 	// 2. Read-only FPS & Network HUD right-aligned cleanly to the LEFT of the official top-right buttons
@@ -940,6 +985,10 @@ int getVoiceHudState(NinecraftApp* mc, float* out4) {
 		}
 	}
 	return flags;
+}
+
+void setVoiceUiState(int state) {
+	s_voiceUiState = state;
 }
 
 } // namespace WebOverlayUI
