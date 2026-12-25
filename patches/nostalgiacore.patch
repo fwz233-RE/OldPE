@@ -6664,10 +6664,10 @@ index 21091ccd..041481aa 100644
  		
 diff --git a/src/world/NetherRunManager.php b/src/world/NetherRunManager.php
 new file mode 100644
-index 00000000..83149825
+index 00000000..ee2494df
 --- /dev/null
 +++ b/src/world/NetherRunManager.php
-@@ -0,0 +1,648 @@
+@@ -0,0 +1,694 @@
 +<?php
 +
 +/**
@@ -6685,6 +6685,7 @@ index 00000000..83149825
 +	private static $emptySince = 0.0;
 +	private static $regenerating = false;
 +	private static $bossSpawnersNormalizedRunId = "";
++	private static $bossLavaTicks = 0;
 +
 +	public static function init(){
 +		if(self::$initialized) return;
@@ -7061,14 +7062,34 @@ index 00000000..83149825
 +			return;
 +		}
 +
-+		// 4. Active Boss upkeep: prevent falling out of arena + HP milestone broadcasts + 50% enrage reinforcements
++		// 4. Active Boss upkeep: prevent falling out of arena or getting stuck in lava moats + HP milestone broadcasts
 +		$bdx = $boss->x - $ax;
 +		$bdz = $boss->z - $az;
-+		if($boss->y < $ay - 3.5 || ($bdx * $bdx + $bdz * $bdz) > (24 * 24)){
++		$bxBlock = (int) floor($boss->x);
++		$byBlock = (int) floor($boss->y);
++		$bzBlock = (int) floor($boss->z);
++		$feetBlock = $nether->level->getBlockID($bxBlock, $byBlock, $bzBlock);
++		$belowBlock = $nether->level->getBlockID($bxBlock, max(1, $byBlock - 1), $bzBlock);
++		$inArenaLava = !empty($boss->inLava)
++			|| $feetBlock === LAVA || $feetBlock === STILL_LAVA
++			|| ($boss->y < ($ay + 0.35) && ($belowBlock === LAVA || $belowBlock === STILL_LAVA));
++		if($inArenaLava){
++			++self::$bossLavaTicks;
++		}else{
++			self::$bossLavaTicks = 0;
++		}
++		if(self::$bossLavaTicks >= 2 || $boss->y < $ay - 3.5 || ($bdx * $bdx + $bdz * $bdz) > (24 * 24)){
++			self::$bossLavaTicks = 0;
++			$safeZ = ($nether->level->getBlockID((int) floor($ax), (int) $ay + 1, (int) floor($az + 3.0)) === AIR) ? ($az + 3.0) : $az;
++			$safeY = ($safeZ !== $az) ? ($ay + 1.5) : ($ay + 3.2);
 +			$boss->x = $ax;
-+			$boss->y = $ay + 2.5;
-+			$boss->z = $az;
-+			$boss->speedX = $boss->speedY = $boss->speedZ = 0;
++			$boss->y = $safeY;
++			$boss->z = $safeZ;
++			$boss->speedX = 0;
++			$boss->speedY = 0.25;
++			$boss->speedZ = 0;
++			$boss->inLava = false;
++			$boss->fallDistance = 0;
 +			$boss->updatePosition();
 +		}
 +
@@ -7108,6 +7129,7 @@ index 00000000..83149825
 +			self::$bossEid = $boss->eid;
 +			self::$lastHpMilestone = 100;
 +			self::$phase2Summoned = false;
++			self::$bossLavaTicks = 0;
 +			if(is_array(self::$meta)){
 +				self::$meta["bossSpawned"] = true;
 +				self::saveMeta();
@@ -7142,15 +7164,26 @@ index 00000000..83149825
 +			$server->api->player->broadcastPacket($nether->players, $tpk);
 +		}
 +
-+		// 1. Guaranteed EXACTLY ONE Eternal Core (Active Red Nether Reactor, meta=1) — infinite furnace fuel!
-+		$dropPos = new Position($boss->x, $boss->y + 0.5, $boss->z, $nether);
++		// 1. Light an Extraction Portal right at the Boss Arena centerpiece first so trophies never get buried inside its Obsidian frame
++		$arenaX = is_array($m) && isset($m["bossArena"]["x"]) ? (int)$m["bossArena"]["x"] : (int) floor($boss->x);
++		$arenaY = is_array($m) && isset($m["bossArena"]["y"]) ? (int)$m["bossArena"]["y"] : (int) floor($boss->y);
++		$arenaZ = is_array($m) && isset($m["bossArena"]["z"]) ? (int)$m["bossArena"]["z"] : (int) floor($boss->z);
++		if(is_array($m) && isset($m["bossArena"])){
++			self::buildExtractionPortal($nether, $arenaX, $arenaY + 1, $arenaZ);
++		}
++
++		// 2. Resolve a lava-free, solid arena drop position (falls back to front of pedestal if Boss died over/in a lava moat)
++		[$lootX, $lootY, $lootZ] = self::resolveSafeBossLootSpot($nether, $boss->x, $boss->y, $boss->z, $arenaX, $arenaY, $arenaZ);
++
++		// 3. Guaranteed EXACTLY ONE Eternal Core (Active Red Nether Reactor, meta=1) — infinite furnace fuel!
++		$dropPos = new Position($lootX, $lootY + 0.5, $lootZ, $nether);
 +		$server->api->entity->drop($dropPos, BlockAPI::getItem(NETHER_REACTOR, 1, 1));
 +		// Guaranteed 1 random classic music disc trophy
 +		$bossDiscId = JukeboxBlock::getRandomDiscId();
 +		$bossDiscTitle = JukeboxBlock::getDiscTitle(JukeboxBlock::getDiscIndexByItemId($bossDiscId));
-+		$server->api->entity->drop(new Position($boss->x + 0.4, $boss->y + 0.6, $boss->z - 0.4, $nether), BlockAPI::getItem($bossDiscId, 0, 1));
++		$server->api->entity->drop(new Position($lootX + 0.35, $lootY + 0.6, $lootZ + 0.25, $nether), BlockAPI::getItem($bossDiscId, 0, 1));
 +
-+		// 2. Generous traditional 0.8.1 ores & minerals (scaled modestly with Nether squad size, ZERO custom weapons!)
++		// 4. Generous traditional 0.8.1 ores & minerals (scaled modestly with Nether squad size, ZERO custom weapons!)
 +		$squadMult = max(1, min(3, count($nether->players)));
 +		$oreDrops = [
 +			[DIAMOND, 0, mt_rand(3, 5) * $squadMult],
@@ -7164,20 +7197,11 @@ index 00000000..83149825
 +			[COAL, 0, mt_rand(8, 14)],
 +		];
 +		foreach($oreDrops as [$id, $meta, $cnt]){
-+			$ox = (lcg_value() - 0.5) * 3.0;
-+			$oz = (lcg_value() - 0.5) * 3.0;
-+			$p = new Position($boss->x + $ox, $boss->y + 0.6, $boss->z + $oz, $nether);
++			$ox = (lcg_value() - 0.5) * 2.6;
++			$oz = (lcg_value() - 0.5) * 2.6;
++			[$sx, $sy, $sz] = self::resolveSafeBossLootSpot($nether, $lootX + $ox, $lootY, $lootZ + $oz, $arenaX, $arenaY, $arenaZ);
++			$p = new Position($sx, $sy + 0.6, $sz, $nether);
 +			$server->api->entity->drop($p, BlockAPI::getItem($id, $meta, $cnt));
-+		}
-+
-+		// 3. Light an Extraction Portal right at the Boss Arena centerpiece so players can return home anytime!
-+		if(is_array($m) && isset($m["bossArena"])){
-+			self::buildExtractionPortal(
-+				$nether,
-+				(int)$m["bossArena"]["x"],
-+				(int)$m["bossArena"]["y"] + 1,
-+				(int)$m["bossArena"]["z"]
-+			);
 +		}
 +
 +		$killerName = "";
@@ -7194,6 +7218,28 @@ index 00000000..83149825
 +		}
 +		$server->api->chat->broadcast("[Nether] 熔核猪人领主已倒下{$killerName}！必掉 1 颗「永燃赤核」、经典唱片「{$bossDiscTitle}」与海量传统矿产！");
 +		$server->api->chat->broadcast("[Nether] 殿堂撤离传送门已开启！当所有玩家离开地狱后，将自动重构全新随机地狱。");
++	}
++
++	private static function resolveSafeBossLootSpot(Level $level, float $x, float $y, float $z, int $arenaX, int $arenaY, int $arenaZ): array{
++		$bx = max(3, min(252, (int) floor($x)));
++		$bz = max(3, min(252, (int) floor($z)));
++		$refY = max(4, min(122, (int) floor($y)));
++		// Reject spots right inside the central Extraction Portal frame footprint
++		$inPortalFrame = ($bz === $arenaZ && $bx >= ($arenaX - 1) && $bx <= ($arenaX + 2));
++		if(!$inPortalFrame){
++			for($sy = min(122, max($refY + 2, $arenaY + 3)); $sy >= max(3, $arenaY); --$sy){
++				$cur = $level->level->getBlockID($bx, $sy, $bz);
++				$up = $level->level->getBlockID($bx, $sy + 1, $bz);
++				$below = $level->level->getBlockID($bx, $sy - 1, $bz);
++				if(StaticBlock::getIsLiquid($cur) || StaticBlock::getIsLiquid($below)){
++					break; // Column hits a lava trench/moat -> fall back to arena plaza
++				}
++				if(!StaticBlock::getIsSolid($cur) && !StaticBlock::getIsSolid($up) && StaticBlock::getIsSolid($below) && $cur !== NETHER_PORTAL){
++					return [$bx + 0.5, (float) $sy, $bz + 0.5];
++				}
++			}
++		}
++		return [$arenaX + 0.5, (float) ($arenaY + 1), $arenaZ + 3.5];
 +	}
 +
 +	private static function buildExtractionPortal(Level $level, int $cx, int $baseY, int $cz){
