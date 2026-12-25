@@ -1853,19 +1853,21 @@ index 3ed7025f..3a4ccad7 100755
 +define("RECORD_WAIT", 471);
 \ No newline at end of file
 diff --git a/src/entity/Entity.php b/src/entity/Entity.php
-index d469493d..544d117c 100644
+index d469493d..5c91bb5f 100644
 --- a/src/entity/Entity.php
 +++ b/src/entity/Entity.php
-@@ -8,6 +8,8 @@ class Entity extends Position
+@@ -8,6 +8,10 @@ class Entity extends Position
  	const MIN_POSSIBLE_SPEED = 1/8000; //anything below will send 0 to player
  	
  	public $forceUpdateMovement = false;
 +	public $netherVariant = 0;
 +	public $isNetherBoss = false;
++	public $lastPlayerAttackerEid = 0;
++	public $lastPlayerAttackTime = 0.0;
  	public $searchForClosestPlayers = false;
  	public $modifySpeedY = false;
  	public $modifedSpeedY = 0.0;
-@@ -160,6 +162,8 @@ class Entity extends Position
+@@ -160,6 +164,8 @@ class Entity extends Position
  		$this->isStatic = false;
  		$this->name = "";
  		$this->gravity = 0.08;
@@ -1874,7 +1876,7 @@ index d469493d..544d117c 100644
  		$this->state = $this->data["State"] = $this->data["State"] ?? 0;
  		$this->x = isset($this->data["x"]) ? (float) $this->data["x"] : 0;
  		$this->y = isset($this->data["y"]) ? (float) $this->data["y"] : 0;
-@@ -360,12 +364,13 @@ class Entity extends Position
+@@ -360,12 +366,13 @@ class Entity extends Position
  	{
  		if($this->class === ENTITY_PLAYER and $this->player instanceof Player and ($this->player->gamemode & 0x01) === 0){
  			$inv = [];
@@ -1890,7 +1892,7 @@ index d469493d..544d117c 100644
  				if($slot->getID() !== AIR and $slot->count > 0){
  					$inv[] = array(
  						$slot->getID(),
-@@ -376,7 +381,7 @@ class Entity extends Position
+@@ -376,7 +383,7 @@ class Entity extends Position
  			}
  			for($re = 0; $re < 4; $re ++){
  				$slot = $this->player->getArmor($re);
@@ -1899,7 +1901,7 @@ index d469493d..544d117c 100644
  				if($slot->getID() !== AIR and $slot->count > 0){
  					$inv[] = array(
  						$slot->getID(),
-@@ -385,6 +390,12 @@ class Entity extends Position
+@@ -385,6 +392,12 @@ class Entity extends Position
  					);
  				}
  			}
@@ -1912,7 +1914,7 @@ index d469493d..544d117c 100644
  			return $inv;
  		}
  		return [];
-@@ -392,8 +403,9 @@ class Entity extends Position
+@@ -392,8 +405,9 @@ class Entity extends Position
  
  	private function spawnDrops()
  	{
@@ -1923,7 +1925,7 @@ index d469493d..544d117c 100644
  		}
  	}
  	
-@@ -438,7 +450,7 @@ class Entity extends Position
+@@ -438,7 +452,7 @@ class Entity extends Position
  		if($this->attackTimeout > 0) $this->attackTimeout -= $tickDiff;
  		if($this->attackTimeout < 0) $this->attackTimeout = 0;
  		
@@ -1932,7 +1934,7 @@ index d469493d..544d117c 100644
  			$myBB = $this->boundingBox->grow(1, 0.5, 1);
  			foreach($this->server->api->entity->getRadius($this, 2, false) as $item){
  				if($item->class === ENTITY_ITEM && !$item->closed && $item->spawntime > 0 && $item->delayBeforePickup <= 0){
-@@ -488,8 +500,7 @@ class Entity extends Position
+@@ -488,8 +502,7 @@ class Entity extends Position
  				}
  				--$this->fire;
  			}else{
@@ -1942,7 +1944,7 @@ index d469493d..544d117c 100644
  			}
  			
  			if($this->fire <= 0){
-@@ -499,7 +510,7 @@ class Entity extends Position
+@@ -499,7 +512,7 @@ class Entity extends Position
  
  		if($this->handleLavaMovement()){
  			if(!$this->isImmuneToFire){
@@ -1951,7 +1953,7 @@ index d469493d..544d117c 100644
  				$oldOnFire = $this->fire;
  				if($oldOnFire < 20*30) $this->fire = 20*30; //30 seconds
  			}
-@@ -690,7 +701,11 @@ class Entity extends Position
+@@ -690,7 +703,11 @@ class Entity extends Position
  		$this->doBlocksCollision();
  		
  		$oldFire = $this->fire;
@@ -1964,7 +1966,7 @@ index d469493d..544d117c 100644
  			$this->harm(1, "fire");
  			if(!$this->inWater){
  				++$this->fire;
-@@ -852,7 +867,13 @@ class Entity extends Position
+@@ -852,7 +869,13 @@ class Entity extends Position
  				$useOldGroundCheck = false;
  				$distBetweenLastAndCurrent = sqrt(($this->lastX-$this->x)*($this->lastX-$this->x) + ($this->lastY-$this->y)*($this->lastY-$this->y) + ($this->lastZ-$this->z)*($this->lastZ-$this->z));
  				if($distBetweenLastAndCurrent > 10){
@@ -1979,7 +1981,7 @@ index d469493d..544d117c 100644
  					$useOldGroundCheck = true;
  					goto skip_new_onground_check;
  				}
-@@ -1065,8 +1086,7 @@ class Entity extends Position
+@@ -1065,8 +1088,7 @@ class Entity extends Position
  	 */
  	public function outOfWorld(){
  		if($this->isPlayer()){
@@ -1989,7 +1991,7 @@ index d469493d..544d117c 100644
  		}else{
  			$this->close();
  		}
-@@ -1178,6 +1198,12 @@ class Entity extends Position
+@@ -1178,6 +1200,12 @@ class Entity extends Position
  				];
  			}
  		}
@@ -2002,7 +2004,7 @@ index d469493d..544d117c 100644
  		return $d;
  	}
  
-@@ -1439,6 +1465,12 @@ class Entity extends Position
+@@ -1439,6 +1467,12 @@ class Entity extends Position
  			"speedZ" => $this->speedZ,
  			
  		];
@@ -2015,7 +2017,7 @@ index d469493d..544d117c 100644
  		if($this->class === ENTITY_OBJECT){
  			$data["TileX"] = $this->x;
  			$data["TileY"] = $this->y;
-@@ -1456,6 +1488,9 @@ class Entity extends Position
+@@ -1456,6 +1490,9 @@ class Entity extends Position
  			
  			$data["id"] = 64; //ty shoghicp
  		}
@@ -2025,7 +2027,7 @@ index d469493d..544d117c 100644
  		return $data;
  	}
   
-@@ -1483,9 +1518,27 @@ class Entity extends Position
+@@ -1483,9 +1520,35 @@ class Entity extends Position
  		if (!$this->canBeAttacked) {
  			return false;
  		}
@@ -2050,11 +2052,19 @@ index d469493d..544d117c 100644
 +				}
 +			}
 +
++			if($isPlayerAttack && $dmg > 0 && !$this->dead){
++				$attackerEnt = $entity->isPlayer() ? $entity : (($shooter instanceof Entity && $shooter->isPlayer()) ? $shooter : null);
++				if($attackerEnt instanceof Entity){
++					$this->lastPlayerAttackerEid = (int) $attackerEnt->eid;
++					$this->lastPlayerAttackTime = microtime(true);
++				}
++			}
++
 +			if(!$isPlayerAttack && $dmg > 0){
  				switch($this->server->difficulty){
  					//case 0: looks like mobs also have 0 attack dmg in peaceful mode
  					//	$dmg = 0;
-@@ -1499,8 +1552,15 @@ class Entity extends Position
+@@ -1499,8 +1562,15 @@ class Entity extends Position
  				}
  			}
  		}
@@ -2072,7 +2082,7 @@ index d469493d..544d117c 100644
  		$ret = $this->setHealth(max(- 128, $this->getHealth() - ((int) $dmg)), $cause, $force);
  		
  		if($ret && is_numeric($cause) && ($entity = $this->server->api->entity->get($cause)) != false){ //TODO simplify
-@@ -1631,8 +1691,13 @@ class Entity extends Position
+@@ -1631,8 +1701,13 @@ class Entity extends Position
  			if($v2 < 1) $v2 = 1;
  			
  			foreach($this->player->armor as $slot => $part){
@@ -2087,7 +2097,7 @@ index d469493d..544d117c 100644
  			}
  			$this->player->sendArmor();
  		}
-@@ -1673,7 +1738,8 @@ class Entity extends Position
+@@ -1673,7 +1748,8 @@ class Entity extends Position
  			"cause" => $cause
  		)) !== false or $force === true){
  			
@@ -2097,14 +2107,14 @@ index d469493d..544d117c 100644
  			if($harm === true && $allowHarm){
  				$pk = new EntityEventPacket;
  				$pk->eid = $this->eid;
-@@ -1708,6 +1774,25 @@ class Entity extends Position
+@@ -1708,6 +1784,25 @@ class Entity extends Position
  	public function makeDead($cause){
  		if($this->server->api->dhandle("entity.death", ["entity" => $this, "cause" => $cause]) === false) return false;
  		$this->spawnDrops();
 +		if($this->isNetherBoss){
 +			NetherRunManager::onBossDefeated($this, $cause);
 +		}else{
-+			if($this->level instanceof Level && $this->level->getName() === "nether" && ($this instanceof Monster)){
++			if($this->level instanceof Level && $this->level->getName() === "nether" && ($this instanceof Monster || $this instanceof Pig)){
 +				$this->tryDropNetherBloodfruit($cause);
 +			}
 +			if($this instanceof Creeper || $this instanceof Skeleton){
@@ -2123,34 +2133,59 @@ index d469493d..544d117c 100644
  		$this->air = $this->maxAir;
  		$this->fire = 0;
  		$this->crouched = false;
-@@ -1754,6 +1839,68 @@ class Entity extends Position
+@@ -1754,6 +1849,93 @@ class Entity extends Position
  		}
  	}
  	
 +	private function tryDropNetherBloodfruit($cause){
-+		if(!is_numeric($cause)) return;
-+		$killer = $this->server->api->entity->get($cause);
-+		if($killer instanceof Entity && $killer->type === OBJECT_ARROW && !empty($killer->shooterEID)){
-+			$killer = $this->server->api->entity->get($killer->shooterEID);
++		$now = microtime(true);
++		$killer = null;
++		if(is_numeric($cause)){
++			$cand = $this->server->api->entity->get($cause);
++			if($cand instanceof Entity && $cand->type === OBJECT_ARROW && !empty($cand->shooterEID)){
++				$cand = $this->server->api->entity->get($cand->shooterEID);
++			}
++			if($cand instanceof Entity && $cand->isPlayer()){
++				$killer = $cand;
++			}
++		}
++		// Credit recent player attacker (within 5s) if arena fire/lava/fall dealt the final tick
++		if(!($killer instanceof Entity) && $this->lastPlayerAttackerEid > 0 && ($now - $this->lastPlayerAttackTime) <= 5.0){
++			$cand = $this->server->api->entity->get($this->lastPlayerAttackerEid);
++			if($cand instanceof Entity && $cand->isPlayer()){
++				$killer = $cand;
++			}
 +		}
 +		if(!($killer instanceof Entity) || !$killer->isPlayer() || !($killer->player instanceof Player)) return;
 +		$p = $killer->player;
-+		if(!$p->spawned || $killer->dead || ($p->gamemode & 0x01) === 0x01) return;
++		if(!$p->spawned || $killer->dead) return;
 +
-+		$hp = $killer->getHealth(); // max 20
-+		$now = microtime(true);
-+		$boostReady = (($now - $p->lastBloodfruitBoostDropTime) >= 10.0);
-+		if($hp < 6){
-+			$chance = $boostReady ? 65 : 8; // < 30% HP (critical)
-+		}elseif($hp <= 10){
-+			$chance = $boostReady ? 40 : 8; // 30% - 50% HP
++		$isCreative = (($p->gamemode & 0x01) === 0x01);
++		$hp = $isCreative ? 20 : $killer->getHealth(); // max 20
++		if($this instanceof Pig){
++			// Boss Arena supply pigs: elevated drop rates & no 10s boost cooldown
++			if($hp < 6){
++				$chance = 100; // < 30% HP (critical): guaranteed emergency heal
++			}elseif($hp <= 10){
++				$chance = 80;  // 30% - 50% HP
++			}else{
++				$chance = 55;  // > 50% HP (or Creative mode testing)
++			}
++			if(mt_rand(1, 100) > $chance) return;
 +		}else{
-+			$chance = 8; // > 50% HP base chance
-+		}
-+		if(mt_rand(1, 100) > $chance) return;
++			$boostReady = (($now - $p->lastBloodfruitBoostDropTime) >= 10.0);
++			if($hp < 6){
++				$chance = $boostReady ? 65 : 8; // < 30% HP (critical)
++			}elseif($hp <= 10){
++				$chance = $boostReady ? 40 : 8; // 30% - 50% HP
++			}else{
++				$chance = 8; // > 50% HP base chance
++			}
++			if(mt_rand(1, 100) > $chance) return;
 +
-+		if($hp <= 10 && $boostReady){
-+			$p->lastBloodfruitBoostDropTime = $now;
++			if(!$isCreative && $hp <= 10 && $boostReady){
++				$p->lastBloodfruitBoostDropTime = $now;
++			}
 +		}
 +		$this->server->api->entity->drop($this, BlockAPI::getItem(GOLDEN_APPLE, 0, 1));
 +		if(!empty($this->level->players)){
